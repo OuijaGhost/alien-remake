@@ -1,0 +1,312 @@
+"""Run the original ALIEN beside the remake from the same state, and diff them.
+
+The original runs in-process in `c64oracle` (a C64 emulator seeded from a VICE
+snapshot); the remake's `Simulation` is seeded from the same snapshot's RAM.
+Both then run with no input and are sampled once per main-loop pass
+(`main_loop $719D` / `Simulation.advance`). DISC-327 was found this way.
+
+Needs, none of which is published with this repository:
+
+* the `c64oracle` package (importable, or `C64ORACLE_SRC` pointing at its `src`)
+* a snapshot taken in play: `Archive/reference/walking.vsf` (or `ALIEN_VSF`)
+* the C64 ROMs: `C64_ROMS`, else the HeadlessVICE folder under `Archive/`
+
+    python tools/oracle/alien_oracle.py compare --runs 20
+    python tools/oracle/alien_oracle.py trace --k 0          # cache one run
+
+Original traces are cached under `out/oracle/` (git-ignored): a 4000-pass run
+takes about a minute, and every question after the first reuses it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+SNAP = Path(os.environ.get("ALIEN_VSF", ROOT / "Archive" / "reference" / "walking.vsf"))
+ROMS = Path(os.environ.get(
+    "C64_ROMS", ROOT / "Archive" / "vice-mcp" / "HeadlessVICE-windows-x86_64" / "C64"))
+CACHE = ROOT / "out" / "oracle"
+PASSES = 4000
+MAIN_LOOP = 0x719D          # [C $719D] main_loop head: one pass = one sample
+RNG_STORE = 0x88A7          # [C $88A7] STA $6519 inside rng ($888F): A = the roll
+
+#: What is read at every pass, in order: name -> (address, length).
+#: Slot tables are indexed by character: 0 = the Alien, 1-7 = crew.
+CELLS: dict[str, tuple[int, int]] = {
+    "loc": (0x7935, 10),     # tbl_char_location
+    "hp": (0x7D45, 8),       # health; slot 0 = the Alien's damage, counting up
+    "fear": (0x7D55, 8),     # composure
+    "tmr": (0x64EE, 8),      # action countdowns
+    "tgt": (0x64E6, 8),      # move targets (Alien: bit 7 = in the ducts)
+    "duct": (0x6501, 8),     # in-duct flags
+    "hunt": (0x64B4, 1),     # the Alien's hunt latch
+    "aggr": (0x4781, 1),     # threat accumulator
+    "a0": (0x64A0, 1),
+    "a3": (0x64A3, 1),
+    "s6562": (0x6562, 1),    # attack sequence on screen
+    "s6563": (0x6563, 1),    # corrode-pending
+    "s6564": (0x6564, 1),
+    "jones": (0x657D, 4),    # room, next room, countdown, active flag
+    "dmg": (0x653F, 35),     # room damage
+    "grille": (0x8676, 35),  # nonzero = grille in place
+    "cur": (0x64FB, 1),      # selected character
+    "a2": (0x00A2, 1),       # KERNAL jiffy low byte (the RNG reads it)
+}
+
+
+def _oracle():
+    try:
+        import c64oracle
+    except ImportError:
+        src = os.environ.get("C64ORACLE_SRC", str(ROOT.parent / "c64oracle" / "src"))
+        sys.path.insert(0, src)
+        import c64oracle
+    return c64oracle
+
+
+def available() -> bool:
+    """True when the oracle, the snapshot and the ROMs are all present."""
+    try:
+        _oracle()
+    except ImportError:
+        return False
+    return SNAP.is_file() and ROMS.is_dir()
+
+
+def machine(k: int = 0):
+    """The original, loaded from the snapshot. `k` varies the run by nudging
+    the RNG's own two cells (`$6519`, `$651A`), which is the only state the
+    variation touches; k = 0 is the snapshot exactly as taken."""
+    m = _oracle().Machine(roms=str(ROMS))
+    m.load_vsf(str(SNAP))
+    if k:
+        m.poke(0x651A, (m.peek(0x651A)[0] + 37 * k) & 0xFF)
+        m.poke(0x6519, (m.peek(0x6519)[0] + k) & 0x0F)
+    return m
+
+
+def read_cells(m) -> dict[str, list[int]]:
+    return {name: list(m.peek(addr, n)) for name, (addr, n) in CELLS.items()}
+
+
+def run_passes(m, passes: int, on_pass, max_frames_per_pass: int = 300) -> int:
+    """Run until `passes` main-loop passes have been seen (or the loop stops,
+    which is the game ending). `on_pass(m)` is called at each loop head."""
+    seen = [0]
+
+    def _h(mm) -> None:
+        seen[0] += 1
+        on_pass(mm)
+
+    m.add_watch(MAIN_LOOP, _h)
+    while seen[0] < passes:
+        before = seen[0]
+        for _ in range(max_frames_per_pass):
+            m.frame()
+            if seen[0] > before:
+                break
+        if seen[0] == before:
+            break
+    return seen[0]
+
+
+def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict[str, Any]:
+    """{"passes": [{cell: [bytes]}...], "rolls": [[pass, caller, roll, a2]...]}.
+
+    `caller` is the address of the `JSR rng` that asked for the roll."""
+    path = CACHE / f"orig_k{k}_p{passes}.json"
+    if cache and path.is_file():
+        return json.loads(path.read_text())
+    m = machine(k)
+    rows: list[dict[str, list[int]]] = []
+    rolls: list[list[int]] = []
+
+    def on_roll(mm) -> None:
+        s = mm.cpu.s
+        mem = mm.cpu.mem
+        ret = (mem[0x100 + ((s + 1) & 0xFF)] | mem[0x100 + ((s + 2) & 0xFF)] << 8) - 2
+        rolls.append([len(rows), ret & 0xFFFF, mm.cpu.a & 0x0F, mm.peek(0xA2)[0]])
+
+    m.add_watch(RNG_STORE, on_roll)
+
+    def on_pass(mm) -> None:
+        row = read_cells(mm)
+        row["frame"] = [mm.frames]
+        rows.append(row)
+
+    run_passes(m, passes, on_pass)
+    out = {"k": k, "passes": rows, "rolls": rolls}
+    if cache:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(out, separators=(",", ":")))
+        tmp.replace(path)
+    return out
+
+
+# --------------------------------------------------------------- the remake
+
+def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
+    """A `Simulation` in the snapshot's state. What is copied: crew rooms,
+    health and composure, the Alien (room, timer, target, duct flag, hunt
+    latch, threat, damage), Jones, the grilles and room damage. What is not:
+    each crew member's own action countdown and anything the remake keeps that
+    the ROM does not."""
+    from alien_remake.core import gamedata_snapshot as gd
+    from alien_remake.core.alien import Alien
+    from alien_remake.core.crew import ROSTER
+    from alien_remake.core.sim import Simulation
+
+    c = cells if cells is not None else read_cells(machine(0))
+    slug = gd.ROOM_SLUGS
+    sim = Simulation(rng=random.Random(seed))
+    s = sim.state
+    for i, (cid, _, _) in enumerate(ROSTER):
+        crew, slot = s.crew[cid], i + 1
+        room = c["loc"][slot]
+        crew.room_id = slug[room] if room < len(slug) else None
+        crew.health, crew.fear = c["hp"][slot], c["fear"][slot]
+        crew.alive = crew.health >= 2 and crew.room_id is not None
+        crew.in_duct = bool(c["duct"][slot])
+    tgt = c["tgt"][0]
+    s.alien = Alien(
+        room_id=slug[c["loc"][0] & 0x7F], timer=c["tmr"][0],
+        dest_id=slug[tgt & 0x7F], in_duct=bool(c["duct"][0]),
+    )
+    s.alien.dest_in_duct = bool(tgt & 0x80)
+    s.alien.hunting = bool(c["hunt"][0])
+    s.alien.aggression = c["aggr"][0]
+    s.alien.damage = c["hp"][0]
+    s.jones_room_id = slug[c["jones"][0]]
+    for g in sim.ship.grilles:
+        g.is_open = c["grille"][slug.index(g.room_id)] == 0
+    s.room_damage = {slug[i]: d for i, d in enumerate(c["dmg"]) if d}
+    return sim
+
+
+def trace_remake(seed: int = 0, passes: int = PASSES,
+                 cells: dict[str, list[int]] | None = None) -> dict[str, Any]:
+    """The same per-pass shape as `trace_original`, for the cells the remake
+    has an equivalent of (others are absent)."""
+    from alien_remake.core import gamedata_snapshot as gd
+    from alien_remake.core.crew import ROSTER
+
+    slug = list(gd.ROOM_SLUGS)
+    sim = seed_remake(seed, cells)
+    s = sim.state
+    rows: list[dict[str, list[int]]] = []
+    for _ in range(passes):
+        a = s.alien
+        if a is None or not a.alive or s.phase.name != "RUNNING":
+            break
+        crew = [s.crew[cid] for cid, _, _ in ROSTER]
+        rows.append({
+            "loc": [slug.index(a.room_id)] + [
+                slug.index(c.room_id) if c.room_id in slug else 0xFE for c in crew],
+            "hp": [a.damage] + [c.health for c in crew],
+            "fear": [0] + [c.fear for c in crew],
+            "tmr": [a.timer],
+            "tgt": [(slug.index(a.dest_id) if a.dest_id else slug.index(a.room_id))
+                    | (0x80 if (a.dest_in_duct if a.dest_id else a.in_duct) else 0)],
+            "duct": [int(a.in_duct)] + [int(c.in_duct) for c in crew],
+            "hunt": [int(a.hunting)],
+            "aggr": [a.aggression],
+            "jones": [slug.index(s.jones_room_id) if s.jones_room_id in slug else 0xFE],
+            "dmg": [s.room_damage.get(r, 0) for r in slug],
+        })
+        sim.advance()
+    return {"seed": seed, "passes": rows, "rolls": []}
+
+
+# ------------------------------------------------------------------ analysis
+
+def alien_stats(traces: list[dict[str, Any]], timer_bias: int = 0) -> dict[str, Any]:
+    """Summary of the Alien over a set of traces. `timer_bias` is added to a
+    reloaded timer value before it is tallied (0 unless one side is sampled at
+    a different point of its pass)."""
+    passes = moves = wounds = jones = 0
+    ctx_passes: Counter[str] = Counter()
+    reloads: dict[str, Counter[int]] = defaultdict(Counter)
+    kinds: Counter[str] = Counter()
+    for t in traces:
+        rows = t["passes"]
+        passes += len(rows)
+        for a, b in zip(rows, rows[1:]):
+            moves += (a["loc"][0] & 0x7F) != (b["loc"][0] & 0x7F)
+            wounds += sum(max(0, x - y) for x, y in zip(a["hp"][1:8], b["hp"][1:8]))
+            jones += a["jones"][0] != b["jones"][0]
+        for i, p in enumerate(rows):
+            here = sum(1 for s in range(1, 8)
+                       if p["loc"][s] == (p["loc"][0] & 0x7F) and p["hp"][s] >= 2)
+            c = ("duct" if p["duct"][0] else "surf") + ("+crew" if here else "")
+            ctx_passes[c] += 1
+            if i and p["tmr"][0] > rows[i - 1]["tmr"][0]:
+                prev = rows[i - 1]
+                prev_here = sum(1 for s in range(1, 8)
+                                if prev["loc"][s] == (prev["loc"][0] & 0x7F)
+                                and prev["hp"][s] >= 2)
+                pc = ("duct" if prev["duct"][0] else "surf") + ("+crew" if prev_here else "")
+                v = p["tmr"][0] + timer_bias
+                reloads[pc][v] += 1
+                kinds[("D" if prev["duct"][0] else "S") + ">"
+                      + ("D" if p["duct"][0] else "S") + str(v)] += 1
+    per = 1000 / max(1, passes)
+    return {
+        "passes": passes,
+        "room_changes_per_1000": round(moves * per, 2),
+        "wounds_per_1000": round(wounds * per, 2),
+        "jones_moves_per_1000": round(jones * per, 2),
+        "time": {c: round(n / passes, 4) for c, n in sorted(ctx_passes.items())},
+        "reloads": {c: dict(sorted(r.items(), key=lambda kv: -kv[1]))
+                    for c, r in sorted(reloads.items())},
+        "kinds": dict(sorted(kinds.items())),
+    }
+
+
+def compare(runs: int = 20, passes: int = PASSES) -> dict[str, Any]:
+    cells = read_cells(machine(0))
+    orig = [trace_original(k, passes) for k in range(runs)]
+    rem = [trace_remake(seed, passes, cells) for seed in range(runs)]
+    return {"original": alien_stats(orig), "remake": alien_stats(rem)}
+
+
+def _main(argv: list[str]) -> int:
+    if not available():
+        print("needs c64oracle, the snapshot and the ROMs - see this file's docstring")
+        return 2
+    cmd = argv[0] if argv else "compare"
+
+    def opt(name: str, default: int) -> int:
+        return int(argv[argv.index(name) + 1]) if name in argv else default
+
+    if cmd == "trace":
+        t = trace_original(opt("--k", 0), opt("--passes", PASSES))
+        print(f"k={t['k']}: {len(t['passes'])} passes, {len(t['rolls'])} rng calls")
+        return 0
+    if cmd == "compare":
+        out = compare(opt("--runs", 20), opt("--passes", PASSES))
+        for side in ("original", "remake"):
+            s = out[side]
+            print(f"\n== {side}: {s['passes']} passes | room changes "
+                  f"{s['room_changes_per_1000']}/1000 | wounds {s['wounds_per_1000']}/1000"
+                  f" | Jones {s['jones_moves_per_1000']}/1000")
+            print("   time    ", s["time"])
+            for c, r in s["reloads"].items():
+                print(f"   reloads {c:10s}", r)
+            print("   kinds   ", s["kinds"])
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main(sys.argv[1:]))
