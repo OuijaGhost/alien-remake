@@ -106,6 +106,13 @@ class OrderMixin(SimulationState):
         self._orders.extend(keep)
         self._orders.append(order)
         if crew is not None:
+            # `$7B02-$7B0A` (DISC-345): every panel row but QUIT zeroes the
+            # pending action and its countdown first. GET, LEAVE, the swap and
+            # the in-hand row act at once and arm nothing.
+            if order.type in (OrderType.GET_ITEM, OrderType.LEAVE_ITEM,
+                              OrderType.SELECT_ITEM, OrderType.HOLD):
+                crew.step_timer = 0
+                return
             crew.step_timer = (                                   # $7B69
                 self._action_base_ticks(order, crew)
                 + self._action_delay_for(crew)                    # $7B6E
@@ -260,9 +267,16 @@ class OrderMixin(SimulationState):
                 return OrderOutcome.BLOCKED
             item.room_id = None
             item.holder = crew.id
-            crew.carried.append(item.id)
-            self._apply_item_composure(crew, item.type_id, +1)   # $45B9 = 2
-            self._charge_action_delay(crew)      # [C $8460]
+            if not crew.carried:
+                # `$85A3`: hand 1 (`$829A`) was empty - the item goes to hand
+                # and `scripted_event_check` code 2 runs (`$85B1-$85B6`).
+                crew.carried.append(item.id)
+                self._apply_item_composure(crew, item.type_id, +1)
+            else:
+                # `$85C8-$85D5` (DISC-345): into the spare (`$829B`), no event;
+                # the item in hand stays in hand. (`holding` is carried[-1].)
+                crew.carried.insert(0, item.id)
+            # GET takes no time (DISC-345): it never touches `$64EE,Y`.
             return OrderOutcome.COMPLETED
 
         if order.type is OrderType.LEAVE_ITEM:
@@ -274,12 +288,16 @@ class OrderMixin(SimulationState):
             # recent — that is put down first.
             if not crew.carried:
                 return OrderOutcome.BLOCKED
-            item = self.state.items.get(crew.carried.pop())
+            # `drop_item $84FB` (DISC-345): the spare (`$829B`) goes first, with
+            # no event (`$8512-$8524`); only dropping the item in hand runs
+            # event 3 (`$8530-$8535`). No time is taken.
+            spare = len(crew.carried) > 1
+            item = self.state.items.get(crew.carried.pop(0 if spare else -1))
             if item is not None:
                 item.holder = None
                 item.room_id = crew.room_id
-                self._apply_item_composure(crew, item.type_id, -1)  # $45B9 = 3
-            self._charge_action_delay(crew)      # [C $8460]
+                if not spare:
+                    self._apply_item_composure(crew, item.type_id, -1)
             return OrderOutcome.COMPLETED
 
         if order.type in (OrderType.ATTACK, OrderType.USE):
@@ -306,7 +324,21 @@ class OrderMixin(SimulationState):
             # for it would make carrying two items strictly worse than one.
             if order.target is None or order.target not in crew.carried:
                 return OrderOutcome.BLOCKED
+            old = self.state.items.get(crew.holding) if crew.holding else None
             crew.holding = order.target
+            new = self.state.items.get(order.target)
+            # `guard_829a_ff $8469` -> `$4674-$4693` (DISC-345): event 2 for the
+            # new item in hand, event 3 for the old one. [?] The `$8478-$848B`
+            # net/cat-box case (to `$88..` while Jones is free) is not modelled.
+            if new is not None and old is not new:
+                self._apply_item_composure(crew, new.type_id, +1)
+                if old is not None:
+                    self._apply_item_composure(crew, old.type_id, -1)
+            return OrderOutcome.COMPLETED
+
+        if order.type is OrderType.HOLD:
+            # The in-hand row (row 9): `$8417 BEQ` - nothing at all, beyond the
+            # cancel every row but QUIT does (`queue_order`, DISC-345).
             return OrderOutcome.COMPLETED
 
         raise AssertionError(f"unhandled order type: {order.type}")  # pragma: no cover

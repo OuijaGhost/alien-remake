@@ -1530,7 +1530,8 @@ def test_both_carried_items_are_listed_with_the_active_one_on_top() -> None:
     rows = [e for e in crew_entries(sim, crew.id) if e.category is MenuCategory.USE]
     assert len(rows) == 2, f"expected both carried items, got {[r.label for r in rows]}"
     assert rows[0].label == "Tracker", "the item in hand belongs on top"
-    assert rows[0].order is not None and rows[0].order.type is OrderType.USE
+    # DISC-345: the in-hand row does nothing but cancel (`$8417`): HOLD.
+    assert rows[0].order is not None and rows[0].order.type is OrderType.HOLD
     assert rows[1].order is not None
     assert rows[1].order.type.name == "SELECT_ITEM"
 

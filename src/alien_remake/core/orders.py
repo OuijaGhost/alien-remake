@@ -46,6 +46,10 @@ class OrderType(Enum):
     #: the active one, so choosing the second row promotes it. Modelled as an
     #: order so it goes through the same pipeline as everything else.
     SELECT_ITEM = auto()
+    #: **The in-hand row (DISC-345).** Firing the item already in hand
+    #: (`$840C`, row 9) does nothing but the cancel every row but QUIT does
+    #: (`$7B02-$7B0A`): `$8417 BEQ` returns. Not a USE.
+    HOLD = auto()
     REMOVE_GRILL = auto()  # [C $86F0] open the grille in the crew's current room
     # **[C $86F0/$046E] P2-2.** Once a grille is REMOVED, `draw_grille_option`
     # stops drawing "REMVGRILLE" in the SPECIAL column ($064E, row 14) and

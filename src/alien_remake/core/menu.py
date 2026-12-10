@@ -481,7 +481,7 @@ def crew_entries(sim: Simulation, crew_id: str) -> list[MenuEntry]:
                 # brings it to hand instead of using it, which is the swap.
                 order=Order(
                     crew_id,
-                    OrderType.USE if active else OrderType.SELECT_ITEM,
+                    OrderType.HOLD if active else OrderType.SELECT_ITEM,
                     None if active else item_id,
                 ),
             )

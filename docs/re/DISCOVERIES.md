@@ -368,6 +368,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-342](#disc-342-effective-composure-is-computed-at-the-start-of-a-turn-and-cached-bodies-in-the-room-count) | 2026-12-08 | effective composure is computed at the start of a turn and cached; bodies in the room count |
 | [DISC-343](#disc-343-given-the-original-s-own-rolls-the-remake-now-plays-the-idle-game-pass-for-pass-what-is-left-is-the-rng) | 2026-12-10 | given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG |
 | [DISC-344](#disc-344-attack-is-carried-out-when-its-countdown-runs-out-only-the-harpoon-and-a-surface-laser-damage-the-room-the-laser-wounds-2-and-spends-a-charge) | 2026-12-08 | ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge |
+| [DISC-345](#disc-345-every-panel-row-but-quit-cancels-get-and-leave-take-no-time-the-second-item-goes-to-the-spare-hand-the-in-hand-row-does-nothing) | 2026-12-08 | every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16956,3 +16957,32 @@ turn-based 0/16: its crew walk in, wait out a 40-plus-pass ATTACK beside the
 Alien, and break. The rules are oracle-verified, so this is the policy's limit,
 not proof the game is unwinnable; the two bot-winnability tests are marked
 expected failures citing this entry and box Z3.
+
+## DISC-345 - every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing
+
+**Found:** 2026-12-08 by the oracle investigation (`get-leave-cost-no-time`,
+`second-hand-get-composure-and-in-hand`, `use-row9-noop-and-swap-composure`);
+fixed 2026-12-10.
+
+**What the original does.** Every fire in a crew's order panel except QUIT
+(`$7AFB CMP #$12`) runs `$7B02-$7B0A`: `$650C,Y` = 0 and `$64EE,Y` = 0, so a
+pending action and its countdown are cancelled (measured 4/4: a MOVE's 67 went
+to 0 at a GET). GET (`$85A3-$85D5`) and LEAVE (`drop_item $84FB`) then act at
+once and never touch `$64EE` (`compute_action_delay` runs only for ATTACK
+`$48FC`, MOVE `$7B6E` and REMVGRILLE `$8460`). GET into an empty hand 1
+(`$829A`) runs `scripted_event_check` code 2 (composure); into a full one the
+item goes to the spare `$829B` with no event. LEAVE drops the spare first with
+no event (`$8512-$8524`); only dropping the item in hand runs code 3. The
+swap row (`guard_829a_ff $8469`, `$4674-$4693`) runs code 2 for the new item
+in hand and code 3 for the old one. The in-hand row (9) returns at `$8417
+BEQ`: nothing beyond the cancel.
+
+**What the remake did.** It armed 64 + delay for GET and LEAVE and then added
+the delay again, put the newest item in hand with composure on every GET and
+LEAVE, swapped with no composure change, and made the in-hand row a USE (an
+attack, a tracker scan or a fire fight - none of which row 9 does).
+
+**Action:** `queue_order` arms nothing for GET, LEAVE, SELECT_ITEM and the new
+`OrderType.HOLD` (the in-hand row); GET/LEAVE follow the two-slot rules; the
+swap applies +new/-old composure. Filed as `[?]` (PV-42): the `$8478-$848B`
+net/cat-box swap special.

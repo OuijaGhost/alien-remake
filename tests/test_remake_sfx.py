@@ -709,7 +709,8 @@ def test_taking_an_item_makes_the_crew_member_busy() -> None:
     item = next(i for i in sim.state.items.values() if i.room_id == crew.room_id)
     crew.step_timer = 0
     sim._apply_order(Order(crew.id, OrderType.GET_ITEM, item.id))
-    assert crew.step_timer > 0, "acting should cost time"
+    # DISC-345: GET never touches `$64EE,Y` - taking an item costs no time.
+    assert crew.step_timer == 0
 
 
 # --- P2-15: the intro filter, settled by a live capture ----------------------
