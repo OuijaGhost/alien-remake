@@ -933,6 +933,13 @@ class Simulation(OrderMixin, SpecialsMixin):
         crew0 = {c.id: c.room_id for c in self.state.crew.values()}
         jones0 = self.state.jones_room_id
 
+        # 0.5) **[C $721E] DISC-337 - Jones first.** `char_pump` calls
+        #      `sub_88ab_prechar` at `$721E`, before `alien_tick` (`$7221`) and
+        #      before the crew loop (`$7224`), so his veto (`$88BB CMP $7935`)
+        #      sees the Alien's room as it stood at the top of the pass.
+        if self.state.phase is GamePhase.RUNNING and self.dev.jones_may_act():
+            self._advance_jones()
+
         # 1) Consume queued orders through the PCS gate; ATTACK may end
         #    the game right here (win route 2/3, see _resolve_attack_order).
         self._process_orders()
@@ -967,9 +974,6 @@ class Simulation(OrderMixin, SpecialsMixin):
         if self.state.phase is GamePhase.RUNNING and self.state.alien is not None:
             restore_stowed_char(self.state, self.state.alien)
 
-        # 3) Jones wanders on his own (GAME_SPEC §8).
-        if self.state.phase is GamePhase.RUNNING and self.dev.jones_may_act():
-            self._advance_jones()
 
         # 3.5) PCS fear stressors from crowding / corpses (D-011). Run after the
         #      Alien may have killed someone, so a fresh corpse frightens at once.

@@ -360,6 +360,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-334](#disc-334-a-duct-choice-is-re-decided-while-crew-are-with-the-alien-8c72-jmp-89b4) | 2026-12-08 | a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`) |
 | [DISC-335](#disc-335-the-hunt-latch-is-set-only-by-a-crew-hit-and-it-holds-until-a-hunting-move) | 2026-12-08 | the hunt latch is set only by a crew hit, and it holds until a hunting move |
 | [DISC-336](#disc-336-the-alien-corrodes-the-room-it-lingers-in-in-the-same-pass-the-rate-is-the-rom-s-1-0) | 2026-12-08 | the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0 |
+| [DISC-337](#disc-337-jones-moves-before-the-alien-in-each-pass) | 2026-12-08 | Jones moves before the Alien in each pass |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16646,3 +16647,28 @@ original 1.42 +- 0.25, remake at 1.0 1.31 +- 0.31 (inside the spread), at 0.71
 0.86. Winnability unchanged (ORIGINAL 12/16, UPDATED gated 1/16, turn-based
 2/16). This reverses DEC-046's calibration on the evidence DEC-046 asked for;
 the owner may still prefer the old feel for UPDATED, which is untouched.
+
+## DISC-337 - Jones moves before the Alien in each pass
+
+**Found:** 2026-12-08 by the oracle investigation (`jones-runs-before-alien`);
+fixed 2026-12-09.
+
+**What the original does.** `char_pump` calls `sub_88ab_prechar` (Jones) at
+`$721E`, then `alien_tick` at `$7221`, then the crew loop at `$7224` and
+`check_deferred_move` (`$72D2`, where orders land). So Jones's veto
+(`$88BB LDA $657E / CMP $7935 / BEQ`) compares his candidate with the Alien's
+room as it stood at the top of the pass. Confirmed live: `$721E` fires before
+`$8ACE` in every pass.
+
+**Action:** `Simulation.advance` runs `_advance_jones` right after the crew
+countdowns, before orders and the Alien (it ran after both). Not changed: the
+remake's veto also requires the Alien to be alive, which `$88BB-$88C1` does
+not test - whether `$7935` still holds a room after the Alien dies is
+unmeasured.
+
+**Measured:** the original's own Jones rolls (`$8971`, 16 fresh traces)
+replayed through `_advance_jones` with the Alien's room from the top of each
+pass reproduce room, candidate and countdown on 63 984 of 63 984 passes; with
+the room after the Alien's step, 24 differ
+(`Archive/oracle-probes/jones-rng-timing/jones_replay.py`,
+`out/oracle/A10/jones_replay.txt`).

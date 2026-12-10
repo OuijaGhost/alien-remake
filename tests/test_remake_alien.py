@@ -1989,6 +1989,23 @@ def test_the_hunt_roll_after_a_crew_hit(roll: int, hunts: bool) -> None:
         assert a.timer == 33 and not a.hunting
 
 
+def test_jones_vetoes_against_the_alien_room_from_the_top_of_the_pass() -> None:
+    """**[C $721E/$7221] DISC-337.** `char_pump` runs Jones (`$721E`) before
+    `alien_tick` (`$7221`), so his veto `$88BB CMP $7935` compares his
+    candidate with the room the Alien is leaving, not the one it enters."""
+    sim = Simulation(rng=random.Random(2))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    s.jones_room_id = "mess"
+    sim._jones_timer, sim._jones_next = 1, "corridor_1"
+    s.alien = Alien(room_id="corridor_6", timer=1, dest_id="corridor_1")
+    sim.advance()
+    assert s.alien.room_id == "corridor_1", "the Alien stepped in this pass"
+    assert s.jones_room_id == "corridor_1", "but Jones had already moved"
+
+
 def test_the_alien_can_reach_every_deck_through_its_route_tables() -> None:
     """**[C $7A3A..$7AC8] DISC-259** — the creature is not confined to a deck.
 
