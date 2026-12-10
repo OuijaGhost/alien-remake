@@ -1200,6 +1200,12 @@ PANIC_WANDER_MAX_COMPOSURE = 2     # $5170 CMP #$02 / BCC -> panic considered
 #: wanderer's own turn timer to 40 passes, and does so **whatever the roll
 #: produced**, including a destination equal to the room they are already in.
 PANIC_WANDER_TICKS = 0x28
+#: **[C $728F LDA #$20 / STA $64EE,Y] DISC-340** - `dispatch_char_action`
+#: refuses a move (3+ surfaced in the target room, or a duct entry below
+#: effective composure 2) and the character tries again in 32 passes.
+REFUSED_MOVE_TICKS = 0x20
+#: [C $728B CPX #$03] the surfaced count at which a room refuses a move.
+DISPATCH_ROOM_FULL = 3
 
 # **[C $4784 init_char_turn] D-151 — the companion-support term.**
 # Effective composure (`$6571`) = own base (`$7D55`) + the sum over every

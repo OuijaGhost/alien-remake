@@ -363,6 +363,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-337](#disc-337-jones-moves-before-the-alien-in-each-pass) | 2026-12-08 | Jones moves before the Alien in each pass |
 | [DISC-338](#disc-338-a-death-is-mourned-when-a-witness-s-turn-starts-beside-the-body) | 2026-12-08 | a death is mourned when a witness's turn starts beside the body |
 | [DISC-339](#disc-339-the-android-acts-only-on-its-own-turn-reveal-re-arms-2-a-hit-50-a-wander-40) | 2026-12-08 | the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40 |
+| [DISC-340](#disc-340-a-refused-move-waits-32-passes-leaving-the-ducts-steadies-entering-needs-composure-2) | 2026-12-08 | a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16754,3 +16755,43 @@ selected victim, and whether GET/LEAVE/USE by the android bypass the gate
 **Measured:** suite passes; winnability unchanged (12/16, 3/16, 3/16). The
 investigation's oracle runs gave the re-arm values (50, 40, 2) directly; the
 32-pass gaps it also saw belong to the room-capacity refusal (box C6).
+
+## DISC-340 - a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2
+
+**Found:** 2026-12-08 by the oracle investigation
+(`panic-wander-ignores-room-capacity`, `duct-exit-composure-and-entry-gate`);
+fixed 2026-12-09.
+
+**What the original does.** `dispatch_char_action $7244` carries out a move
+when the countdown runs out. For a surface target, `$7271-$7286` counts slots
+1-7 standing in that room on the surface - the mover included, bodies
+included (no health test) - and at 3 or more (`$728B CPX #$03`) refuses:
+`$728F LDA #$20 / STA $64EE,Y`, no move (`$7294 JMP $72C9`). Otherwise, if the
+mover was in the ducts (`$7297 LDA $6501,Y / BNE`), `$729C ADC #$01 / $72A2
+STA $7D55,Y` - +1 composure, uncapped - and it surfaces. For a duct target,
+`$7337-$735B` refuses when another crew member with health >= 2 is already in
+the ducting there, and `$7366 LDA $6571,Y / CMP #$02 / BCS` refuses below
+effective composure 2 (both via `$728F`); the entry costs 1 only when the
+effective composure is >= 2 and the base is not 0 (`$737E-$738D`).
+`char_wander $5203` stores its rolled room in `$64E6` and sets `$64C4` = 1 on
+every wander (`$5226`), then dispatches (`$522B`); the next turn re-dispatches
+that target first (`$515B-$5165`) and re-enters the turn (`$72D2-$72DE`),
+which rolls afresh. Measured: wander gaps of 32 instead of 40 in 4 of 9 runs.
+
+**What the remake did.** A wander moved at once, always re-armed 40 and
+ignored room capacity; crossing a grille happened as soon as the order was
+given, never refused entry, gave nothing on the way out, and charged the
+entry against base composure.
+
+**Action:** `CrewMember.wander_target`/`wander_pending` (`$64E6`/`$64C4`);
+`Simulation._char_wander` dispatches through `_dispatch_wander` (room count
+`_surfaced_slots_in`, refusal `REFUSED_MOVE_TICKS` = `$20`), and
+`_redispatch_wander` runs first on each due turn; `_use_grille` lands at the
+end of the countdown, applies the exit +1 and both entry refusals. Not
+modelled: `$6509` (the slot noted when the crew member already in the
+ducting has health < 2), and the gate reads the live effective composure
+where the ROM reads `$6571` cached at the end of the last turn.
+
+**Measured:** suite passes; winnability ORIGINAL 12/16, UPDATED gated 3/16,
+turn-based 3/16 (seeds 1, 11, 15; the pin, seed 15, holds). Idle gate
+unchanged.

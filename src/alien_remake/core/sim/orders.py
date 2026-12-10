@@ -753,13 +753,37 @@ class OrderMixin(SimulationState):
         )
         if grille is None or not grille.is_open:
             return OrderOutcome.BLOCKED
-        entering = not crew.in_duct
-        crew.in_duct = entering
-        if entering and crew.fear >= constants.DUCT_ENTRY_COMPOSURE_GATE:
-            # [C $737E-$738D] Going in costs one composure — but only if there
-            # is any to lose (`$7381 CMP #$02 / BCC`). Staying inside then
-            # *raises* it each tick (`$729C`, D-059: hiding is reassuring), so
-            # the two are not in conflict. Coming back out costs nothing.
+        # The crossing is a move (`$650C` = 0, target `room + $80`): it lands
+        # when the countdown runs out, through `dispatch_char_action $7244`.
+        if crew.step_timer > 0:
+            return OrderOutcome.IN_TRANSIT
+        if crew.in_duct:
+            # **[C $7271-$72A2] DISC-340 - coming out.** A room already
+            # holding 3 surfaced slots refuses the move (`$728F`, 32 passes);
+            # otherwise `$7297 LDA $6501,Y / BNE` then `$729C ADC #$01 / $72A2
+            # STA $7D55,Y`: leaving the ducts gives +1 composure, uncapped.
+            if self._surfaced_slots_in(crew.room_id) >= constants.DISPATCH_ROOM_FULL:
+                crew.step_timer = constants.REFUSED_MOVE_TICKS
+                return OrderOutcome.IN_TRANSIT
+            crew.in_duct = False
+            crew.fear += 1
+            return OrderOutcome.COMPLETED
+        # **[C $7337-$738D] DISC-340 - going in.** Refused (`$728F`, 32 passes)
+        # when another crew member with health >= 2 is already in the ducting
+        # there (`$7337-$735B`), or when the effective composure is below 2
+        # (`$7366 LDA $6571,Y / CMP #$02 / BCS`). The entry costs 1 only when
+        # the effective composure is >= 2 and the base is not 0 (`$737E-$738D`).
+        blocked = any(
+            c is not crew and c.in_duct and c.room_id == crew.room_id
+            and c.health >= constants.CREW_INCAPACITATED_BELOW
+            for c in self.state.crew.values()
+        )
+        effective = self.effective_composure(crew)
+        if blocked or effective < constants.DUCT_ENTRY_COMPOSURE_GATE:
+            crew.step_timer = constants.REFUSED_MOVE_TICKS
+            return OrderOutcome.IN_TRANSIT
+        crew.in_duct = True
+        if crew.fear > 0:
             crew.bump_fear(-constants.DUCT_ENTRY_COMPOSURE_COST)
         return OrderOutcome.COMPLETED
     def _action_base_ticks(self, order: Order, crew: CrewMember) -> int:

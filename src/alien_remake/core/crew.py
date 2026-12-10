@@ -194,6 +194,12 @@ class CrewMember:
     walk_ticks: int = 4
     # Countdown of the walk in progress; a MOVE_TO step lands when it hits 0.
     step_timer: int = 0
+    #: **[C $64E6,Y / $64C4,Y] a wander's remembered target (DISC-340).**
+    #: `char_wander` stores the rolled room and sets `$64C4` = 1 on every
+    #: wander, accepted or refused; the next due turn re-dispatches it first
+    #: (`$515B`), then rolls afresh (`$72D2-$72DE` re-enters the turn).
+    wander_target: str | None = None
+    wander_pending: bool = False
 
     # (1:1 fidelity: the old `compliance`/`refusal_bias` obey-probability curve
     #  was an invention and was removed — the decoded program has no compliance

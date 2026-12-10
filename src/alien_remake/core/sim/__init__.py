@@ -749,6 +749,7 @@ class Simulation(OrderMixin, SpecialsMixin):
                 continue                                           # $5170
             if not self._turn_due(crew):
                 continue  # only on this character's own turn
+            self._redispatch_wander(crew)                         # $515B (DISC-340)
             alien_surfaced_here = (
                 not alien.in_duct
                 and alien.room_id is not None
@@ -776,10 +777,37 @@ class Simulation(OrderMixin, SpecialsMixin):
             # happened. Standing still is faithful; carrying on is not.
             self._char_wander(crew)
 
+    def _surfaced_slots_in(self, room_id: str) -> int:
+        """`$7271-$7286`: slots 1-7 whose `$7935` is the room and `$6501` is 0
+        - the mover included, no health test (bodies count)."""
+        return sum(
+            1 for c in self.state.crew.values()
+            if c.room_id == room_id and not c.in_duct
+        )
+
+    def _dispatch_wander(self, crew: CrewMember) -> None:
+        """`dispatch_char_action $7244` for a wander's surface target."""
+        target = crew.wander_target
+        if target is None or crew.room_id is None:
+            return
+        if self._surfaced_slots_in(target) >= constants.DISPATCH_ROOM_FULL:
+            crew.step_timer = constants.REFUSED_MOVE_TICKS      # $728F, no move
+            return
+        crew.room_id = target            # $72B0 - a no-op when it self-refers
+
+    def _redispatch_wander(self, crew: CrewMember) -> None:
+        """`$515B-$5165`: a turn that finds `$64C4` set re-dispatches the
+        remembered target first (DISC-340); `$72D2-$72DE` then re-enters the
+        turn in the same pass."""
+        if crew.wander_pending:
+            crew.wander_pending = False
+            self._dispatch_wander(crew)
+
     def _char_wander(self, crew: CrewMember) -> None:
         """`char_wander ($5203)`: drop the pending order (`$5205`), re-arm the
-        countdown to 40 (`$5221`) and take one step of the Alien-style random
-        walk (`panic_dest`, `$5214-$524F`)."""
+        countdown to 40 (`$5221`), roll one step of the Alien-style random
+        walk (`panic_dest`, `$5214-$524F`) into `$64E6` with `$64C4` = 1, and
+        dispatch it (`$522B`) - which a full room refuses (DISC-340)."""
         if crew.room_id is None:
             return
         self._orders = deque(
@@ -787,9 +815,9 @@ class Simulation(OrderMixin, SpecialsMixin):
         )                                                       # $5205
         crew.step_timer = constants.PANIC_WANDER_TICKS          # $5221
         roll = self.rng.randrange(constants.ALIEN_ROLL_SIDES)
-        dest = panic_dest(self.ship, crew.room_id, roll)
-        if dest is not None:
-            crew.room_id = dest          # $521E - a no-op when it self-refers
+        crew.wander_target = panic_dest(self.ship, crew.room_id, roll) or crew.room_id
+        crew.wander_pending = True                              # $5226 $64C4 = 1
+        self._dispatch_wander(crew)
 
 
     def _pump_characters(self) -> set[str]:

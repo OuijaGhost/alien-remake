@@ -808,8 +808,10 @@ def test_crew_are_in_duct_only_when_they_take_a_decoded_duct_exit() -> None:
     sim._apply_order(Order(ripley.id, OrderType.MOVE_TO, vent))
     assert ripley.in_duct is False, "an ordinary MOVE TO must never vent them"
 
-    # Crossing the grille does put them inside, at the same location.
+    # Crossing the grille does put them inside, at the same location. It is a
+    # move too (DISC-340): it lands when the countdown has run out.
     ripley.room_id = "airlock_1"
+    ripley.step_timer = 0
     sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE))
     assert ripley.in_duct is True and ripley.room_id == "airlock_1"
 
@@ -1075,3 +1077,55 @@ def test_an_idle_character_never_takes_a_turn() -> None:
     # ...and it stays that way: idling is not a countdown that keeps expiring.
     for _ in range(20):
         assert "ripley" not in sim._pump_characters()
+
+
+def test_a_wander_into_a_full_room_is_refused_and_retried() -> None:
+    """**[C $7271-$728F, $515B] DISC-340.** A room already holding three
+    surfaced slots refuses the move (32 passes); the target is remembered and
+    re-dispatched first on the next turn."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    for c in sim.state.crew.values():
+        c.room_id = "computer"
+    crew = [c for c in sim.state.crew.values()][:4]
+    mover, others = crew[0], crew[1:]
+    mover.room_id, mover.in_duct = "corridor_1", False
+    for c in others:
+        c.room_id, c.in_duct = "mess", False
+    mover.wander_target, mover.wander_pending = "mess", True
+    sim._redispatch_wander(mover)
+    assert mover.room_id == "corridor_1" and mover.step_timer == constants.REFUSED_MOVE_TICKS
+    assert not mover.wander_pending
+    others[0].room_id = "computer"                    # room frees up
+    mover.wander_pending = True
+    sim._redispatch_wander(mover)
+    assert mover.room_id == "mess"
+
+
+def test_leaving_the_ducts_steadies_and_a_shaken_crewman_cannot_enter() -> None:
+    """**[C $729C-$72A2, $7366] DISC-340.** Coming out of the ducts gives +1
+    composure; going in is refused (32 passes) below effective composure 2."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    for c in sim.state.crew.values():
+        c.room_id = "computer"
+    ripley = sim.state.crew["ripley"]
+    ripley.room_id = "airlock_1"
+    grille = next(g for g in sim.ship.grilles if g.room_id == "airlock_1")
+    grille.is_open = True
+
+    ripley.in_duct, ripley.fear, ripley.step_timer = True, 3, 0
+    assert sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE)) is OrderOutcome.COMPLETED
+    assert not ripley.in_duct and ripley.fear == 4
+
+    ripley.fear, ripley.step_timer = 0, 0
+    assert sim.effective_composure(ripley) < 2
+    out = sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE))
+    assert out is OrderOutcome.IN_TRANSIT and not ripley.in_duct
+    assert ripley.step_timer == constants.REFUSED_MOVE_TICKS

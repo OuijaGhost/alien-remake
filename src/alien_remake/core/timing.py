@@ -159,6 +159,8 @@ TIMINGS: tuple[Timing, ...] = (
            _LOOP, "how long the net holds it", "a counter reload"),
     Timing("ALIEN_ENCOUNTER_HOLD_TICKS", constants.ALIEN_ENCOUNTER_HOLD_TICKS,
            _LOOP, "the pause on meeting the crew", "a counter reload"),
+    Timing("REFUSED_MOVE_TICKS", constants.REFUSED_MOVE_TICKS, _LOOP,
+           "the wait before a refused move is tried again", "a counter reload"),
     Timing("ANDROID_REVEAL_TICKS", constants.ANDROID_REVEAL_TICKS, _LOOP,
            "the android's first attack after it is found out", "a counter reload"),
     Timing("ANDROID_ATTACK_TICKS", constants.ANDROID_ATTACK_TICKS, _LOOP,

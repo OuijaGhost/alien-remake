@@ -265,7 +265,10 @@ def test_a_hurt_android_panics_instead_of_stonewalling() -> None:
     order = Order(android.id, OrderType.ATTACK, None)
     sim._orders.append(order)
     assert sim._android_ignores_order(android, order)
-    assert android.step_timer == constants.PANIC_WANDER_TICKS
+    # 40 (`$5221`), or 32 if the rolled room is full (`$728F`, DISC-340).
+    assert android.step_timer in (
+        constants.PANIC_WANDER_TICKS, constants.REFUSED_MOVE_TICKS)
+    assert android.wander_pending, "`$64C4` = 1 on every wander"
     assert all(o.crew_id != android.id for o in sim._orders)
 
 

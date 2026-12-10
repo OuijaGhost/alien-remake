@@ -54,6 +54,9 @@ class SimulationState:
     last_outcomes: list[tuple[Order, OrderOutcome]]
 
     # --- methods the mixins call but do not own ---------------------------
+    def _surfaced_slots_in(self, room_id: str) -> int:
+        raise NotImplementedError  # declaration only
+
     def effective_composure(self, crew: CrewMember) -> int:
         raise NotImplementedError  # declaration only; see this module's docstring
 
