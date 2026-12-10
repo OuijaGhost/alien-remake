@@ -354,6 +354,8 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-328](#disc-328-game-start-patches-the-shuttlebay-route-it-leads-to-the-narcissus-never-to-shttlstore) | 2026-12-08 | game start patches the SHUTTLEBAY route: it leads to the NARCISSUS, never to SHTTLSTORE |
 | [DISC-329](#disc-329-the-alien-s-duct-choice-reads-the-grille-byte-not-has-a-grille) | 2026-12-08 | the Alien's duct choice reads the grille byte, not "has a grille" |
 | [DISC-330](#disc-330-the-alien-attacks-through-the-64a3-latch-one-turn-after-it-meets-crew) | 2026-12-08 | the Alien attacks through the `$64A3` latch, one turn after it meets crew |
+| [DISC-331](#disc-331-killing-the-selected-character-ends-that-pass-early-through-draw-map-enter-loop) | 2026-12-09 | killing the selected character ends that pass early, through `draw_map_enter_loop` |
+| [DISC-332](#disc-332-the-sid-reads-are-audio-only-vice-s-dummy-sound-device-makes-d-074-s-and-d-148-s-captures-suspect) | 2026-12-09 | the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16424,3 +16426,75 @@ tests in `tests/test_winnability.py` moved to seeds 0 and 11. UPDATED stays
 below DEC-044's 30-60% band - box Z3, the owner's call.
 `tests/test_remake_android.py` now raises `$6562` through
 `Alien.attack_sequence` instead of the old one-pass cue.
+
+## DISC-331 - killing the selected character ends that pass early, through `draw_map_enter_loop`
+
+**Found:** 2026-12-09, by the new per-recording tap cross-check in
+`tools/oracle/alien_oracle.py` (pass heads against pass ends).
+
+**What the original does.** A pass normally ends at `$71AC JMP main_loop`,
+after `char_pump` (`$71A3`), `mainloop_sub_5684` (`$71A6`) and
+`mainloop_sub_5a26` (`$71A9`). In run k=6 (walking.vsf), pass 603 instead
+went `$71A0`, `$71A3`, then `$8408 JMP draw_map_enter_loop` (`$7080`
+`stop_active_play`, `$7083` `set_flag_64ba`, the panel redraw) and
+`$7109 SEI / LDX #$32 / TXS / CLI / $710E JMP main_loop`: the stack is reset
+and `$5684` and `$5A26` do not run that pass. The cells show why: on that pass
+the Alien's encounter dropped DALLAS - the selected character, `$64FB` = 1 -
+from health 2 to 1, `alien_death_effects` stowed him (`$7935,1` = `$BB`) and
+cleared `$64A3`, and `$64FB` went to 0 (`$83F0-$83FD`, which also clears
+`$64BE`/`$64BD` and sets `$700A` = 1).
+
+**Why it matters.** `mainloop_sub_5684` holds the engine-fire counter
+(`INC $64CE`, box T4): a pass ended this way does not count. The remake has no
+equivalent of the early end. Open, for box T4 and the endings boxes: which
+other `$83EC`-style panel resets end a pass early, and whether the remake's
+fire phase drifts by one per such pass.
+
+**Evidence:** `out/infra/crosscheck_k6.txt` (`pass_ends` 999 + `reentries` 1
+for 1000 heads); `out/oracle/orig_*_k6_p1000.json` rows 600-605.
+
+## DISC-332 - the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect
+
+**Found:** 2026-12-09, auditing the project against `c64-live-oracle`
+pitfall 7.
+
+**What the game reads.** Only two instructions read the SID:
+`irq_alt_handler $4E76 LDA $D41B` (OSC3, into `$D401`/`$D408` - the attack
+siren's sweep) and the title player's `$9039 LDA $D41C` (ENV3, into `$D416` -
+the filter cutoff). Both values go straight back into SID registers; no game
+state, and not the RNG (`$888F` mixes `$A2`), depends on them. So every
+gameplay recording made in VICE is unaffected.
+
+**What is suspect.** `Archive/vice-mcp/start-vice.ps1:55` starts VICE with
+`-sound -sounddev dummy`. With the dummy device reSID is idle and
+`$D41B`/`$D41C` read `$00` (measured on another game, bc games DISC-068).
+Recordings that sampled those values or the registers fed from them:
+
+* `r20_sid_verify.py` - D-074's three captures (`$D41C` = 0 and `$D416` = 0 in
+  160 samples and in 246 samples over 124 s). D-074 concluded the original has
+  no filter sweep and changed the remake's voice-3 envelope (`_Envelope`
+  restoring an interrupted state). That conclusion rests on a reading the
+  dummy device forces to zero.
+* `sample_alert_sid.py`, `capture_alert_sid.py` - D-148 ("this VICE build does
+  not implement OSC3 reads"). The likelier cause is the dummy device, not
+  VICE. D-184 and D-194 later closed the siren from the ROM bytes alone, so
+  the remake's siren does not depend on these captures; D-148's stated cause
+  is what is wrong.
+* `capture_alert_audio.py` switches to the WAV device at runtime
+  (`SoundDeviceName` = `wav`) inside a VICE that started on the dummy device.
+  Whether reSID's oscillators ran in that recording is not established.
+
+Not suspect: `p215_p211_verify.py`, `r31_side_by_side.py`, `p211_marker.py`,
+`jiffy_tick_rate.py` (they do not use `$D401`/`$D408` during the siren or
+`$D416`/`$D41C` during the title music).
+
+**Also checked (pitfall 8).** The project never patches `LDA $DC00`: the
+oracle driver feeds CIA1 port A for exactly one `$71F2` read
+(`tools/oracle/alien_input.py`). Over 2000 passes of play only the KERNAL
+keyboard scan writes `$DC00` (14 976 x `$00`, 14 976 x `$7F`); the game
+itself never does, and its `STA $DBxx,Y` colour loops stop at `$DBE7`
+(`CPY #$28`). `out/infra/dc00_writers.json`.
+
+**Action:** none yet. Re-recording D-074's and D-148's captures needs VICE
+started with `-sounddev wav -soundarg <file>` and a fresh x64sc per
+recording; that waits for the owner (todo.md, "Oracle infrastructure").

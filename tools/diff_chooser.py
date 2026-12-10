@@ -141,14 +141,14 @@ def _remake(sim: Any, case: Case) -> dict[str, Any]:
     al = A.Alien(room_id=slug[room], in_duct=bool(duct))
     rolls = _Rolls(_stream(first, s))
     keep = A._roll_hunt
-    A._roll_hunt = lambda a, r, _h=bool(hunt): _h      # type: ignore[assignment]
+    A._roll_hunt = lambda a, r, _h=bool(hunt): _h
     try:
         A._begin_action(sim.ship, al, rolls)
         ok = True
     except _Exhausted:
         ok = False
     finally:
-        A._roll_hunt = keep                            # type: ignore[assignment]
+        A._roll_hunt = keep                      
         if g:
             g.is_open = saved
     if al.dest_id is None:
