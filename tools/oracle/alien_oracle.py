@@ -44,6 +44,9 @@ CACHE = ROOT / "out" / "oracle"
 PASSES = 4000
 MAIN_LOOP = 0x719D          # [C $719D] main_loop head: one pass = one sample
 RNG_STORE = 0x88A7          # [C $88A7] STA $6519 inside rng ($888F): A = the roll
+RNG_ENTRY = 0x888F          # [C $888F] rng's entry, for the cross-check count
+PASS_END = 0x71AC           # [C $71AC] JMP main_loop, once at the end of a pass
+LOOP_REENTRY = 0x710E       # [C $710E] JMP main_loop after draw_map_enter_loop
 
 #: What is read at every pass, in order: name -> (address, length).
 #: Slot tables are indexed by character: 0 = the Alien, 1-7 = crew.
@@ -205,6 +208,15 @@ def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict
         rolls.append([len(rows), ret & 0xFFFF, mm.cpu.a & 0x0F, mm.peek(0xA2)[0]])
 
     m.add_watch(RNG_STORE, on_roll)
+    # Independent counts for the two taps (c64-oracle-core, "Fixture keys"):
+    # every `rng` call enters at `$888F` and leaves through the one store at
+    # `$88A7`, and every pass ends at `$71AC JMP main_loop` - or, when the
+    # panel is redrawn mid-pass (`$8408 JMP draw_map_enter_loop`), at `$710E
+    # JMP main_loop` with the stack reset and `$5684`/`$5A26` skipped. A tap
+    # that missed a hit would leave its count short of these.
+    entries = m.add_watch(RNG_ENTRY)
+    ends = m.add_watch(PASS_END)
+    reentries = m.add_watch(LOOP_REENTRY)
 
     def on_pass(mm) -> None:
         row = read_cells(mm)
@@ -212,7 +224,15 @@ def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict
         rows.append(row)
 
     run_passes(m, passes, on_pass)
-    out = {"k": k, "oracle": oracle_rev(), "passes": rows, "rolls": rolls}
+    check = {"rolls": len(rolls), "rng_entries": entries(),
+             "passes": len(rows), "pass_ends": ends(), "reentries": reentries()}
+    # The run stops at the loop head of its last pass, so one fewer pass end.
+    # The snapshot's own pass ends before the first head, and the run stops
+    # at the last head: one way back to the loop per head (measured).
+    if (check["rolls"] != check["rng_entries"]
+            or check["pass_ends"] + check["reentries"] != check["passes"]):
+        raise RuntimeError(f"tap counts disagree with their independent counts: {check}")
+    out = {"k": k, "oracle": oracle_rev(), "check": check, "passes": rows, "rolls": rolls}
     if cache:
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
