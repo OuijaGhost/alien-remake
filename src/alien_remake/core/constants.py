@@ -1181,6 +1181,9 @@ ANDROID_REVEAL_TICKS = 2
 ANDROID_ATTACK_TICKS = 0x32
 #: [C $5422 LDA #$2D] ATTACK ANDROID's countdown - flat, no action delay.
 ATTACK_ANDROID_TICKS = 0x2D
+#: [C $5DC1 LDA #$64 / STA $7D45] hull_breach writes 100 into the Alien's
+#: wound cell, which the ending reads as dead (DISC-351).
+HULL_BREACH_ALIEN_DAMAGE = 0x64
 ANDROID_REVEAL_MIN_HEALTH = 2      # $52C3 CMP #$02
 
 # **Panic-wander's own entry gate** ([C `resolve_char_move` $5170-$51EC],

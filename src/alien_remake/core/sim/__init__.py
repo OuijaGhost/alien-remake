@@ -1317,8 +1317,9 @@ class Simulation(OrderMixin, SpecialsMixin):
         that: "Parker returned the ship safely to earth" after an attack
         destroyed it (DISC-258).
 
-        The Alien going to 100 is the same statement from the other side: the
-        creature is emphatically not killed by the ship breaking up.
+        The Alien's cell going to 100 (`$5DC1`) is what `select_outcome`'s
+        `$60D8 CMP #$32` reads: the ending says THE ALIEN IS DEAD and rates
+        base 5 (DISC-351). The remake used to write 0 here.
         """
         for crew in self.state.crew.values():         # $5DB9
             if crew.alive:
@@ -1327,8 +1328,8 @@ class Simulation(OrderMixin, SpecialsMixin):
         # remake models that cell as accumulated *wounds* counting up to
         # `ALIEN_DAMAGE_TO_KILL`, so the faithful statement of "emphatically not
         # killed by the ship breaking up" is zero wounds, not the literal 100.
-        if self.state.alien is not None:              # $5DC1
-            self.state.alien.damage = 0
+        if self.state.alien is not None:              # $5DC1 LDA #$64
+            self.state.alien.damage = constants.HULL_BREACH_ALIEN_DAMAGE
         self.state.ship_destructing = True            # $5DC6
         self.state.ship_destroyed = True
         self.state.phase = GamePhase.LOST             # $5DCE endgame_dispatch

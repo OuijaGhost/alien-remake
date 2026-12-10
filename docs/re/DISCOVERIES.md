@@ -374,6 +374,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-348](#disc-348-a-quiet-tracker-leaves-a-reading-crew-standing-there-start-a-turn-with-1-composure) | 2026-12-10 | a quiet tracker leaves a reading; crew standing there start a turn with +1 composure |
 | [DISC-349](#disc-349-venting-the-alien-is-not-a-win-it-comes-back-a-survived-vent-leaves-it-in-the-lock-the-vent-runs-on-6517-passes) | 2026-12-08 | venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes |
 | [DISC-350](#disc-350-mother-refuses-launch-while-the-alien-is-in-the-narcissus) | 2026-12-08 | MOTHER refuses launch while the Alien is in the NARCISSUS |
+| [DISC-351](#disc-351-the-rating-s-base-follows-the-alien-s-wound-cell-and-64cf-a-hull-breach-rates-05) | 2026-12-08 | the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17116,3 +17117,31 @@ $7935 / CMP #$22 / BEQ $5BA3`: with the Alien's location NARCISSUS - surface
 or duct, `$6501` is not read - it prints MOTHER REFUSES LAUNCH (`$5B80`)
 before any crew check. Measured by the verifier: the Alien in SHUTTLEBAY does
 not block. **Action:** `_launch_narcissus` tests it first. Suite passes.
+
+## DISC-351 - the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05
+
+**Found:** 2026-12-08 by the oracle investigation (`select-outcome-base-score`,
+`hull-breach-alien-damage-and-rating`); fixed 2026-12-10.
+
+**What the original does.** `hull_breach` ends `$5DB5-$5DBF` (every crew
+member's health 1), `$5DC1 LDA #$64 / STA $7D45` (the Alien's wound cell 100)
+and `$5DC6` (`$64CF` = 1). `select_outcome $60A9`: `draw_ending_survivor`
+clears `$64CF` (`$62D8`) when the android is up and not in `$22`; `$60D8 LDA
+$7D45 / CMP #$32` gives base 5 (THE ALIEN IS DEAD) at 50 wounds or more;
+otherwise `$60F9` with `$64CF` clear goes to `$611C`, 120 (THE ALIEN AND ITS
+EGGS ARE UNLEASHED, clamped to 0 at `$621D`), and with it set gives 5 unless
+the Alien launched aboard the NARCISSUS (120 again). Survivors add +4, +1 at
+health >= 4, -3 at composure 0. The ship-condition term is added only while
+`$64CF` is clear (`$6229`). Measured by the verifier: an unscuttled ending with
+the Alien at 50 wounds rated 97 (5 + 25 + 67); a hull breach rated 05.
+
+**What the remake did.** It wrote 0 to the Alien's damage on a hull breach,
+based the score on "Alien not alive" and "everyone dead", gave 0 otherwise,
+and added the ship term "on a loss" - so a breach rated 62-67, and an
+unscuttled launch 25 for what the original rates 00.
+
+**Action:** `_hull_breach` writes `HULL_BREACH_ALIEN_DAMAGE` (100);
+`scoring._ship_flag` is `$64CF` with the `$62D8` clear; `_base_score` follows
+`$60A9-$611C` (a remake kill below 50 wounds - UPDATED's lower threshold -
+still counts as dead); the ship term is gated on the flag. The scoring tests
+are rebased on these rules.

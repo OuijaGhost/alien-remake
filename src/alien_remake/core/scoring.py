@@ -106,15 +106,46 @@ def _damage_score(state: GameState) -> int | None:
     return total
 
 
+def _ship_flag(state: GameState) -> bool:
+    """`$64CF` as `select_outcome` sees it - **DISC-351.**
+
+    Set by SCUTTLE and by `hull_breach` (`$5DC6`); `draw_ending_survivor`
+    clears it (`$62D8`) when the android is still up (health >= 2) and not
+    aboard the NARCISSUS (`$22`)."""
+    from . import constants
+    from .gamedata_snapshot import ROOM_SLUGS
+
+    flag = state.ship_destructing
+    android = state.crew.get(state.android_id or "")
+    if (android is not None
+            and android.health >= constants.CREW_INCAPACITATED_BELOW
+            and android.room_id != ROOM_SLUGS[0x22]):
+        flag = False                                         # $62D8
+    return flag
+
+
 def _base_score(state: GameState) -> int:
-    """`$6411`'s seed from the Alien's fate, before any survivor accrual."""
+    """`$6411`'s seed - **[C $60A9-$611C] DISC-351.**
+
+    `$60D8 LDA $7D45 / CMP #$32`: the Alien's wounds at 50 or more give 5
+    (THE ALIEN IS DEAD). Otherwise `$60F9`: with `$64CF` clear, 120 (THE ALIEN
+    AND ITS EGGS ARE UNLEASHED, clamped to 0 at `$621D`); with it set, 120 if
+    the Alien is aboard the NARCISSUS and it launched (`$64E3`), else 5. A
+    remake kill below 50 wounds (UPDATED's lower threshold) counts as dead.
+    """
+    from . import constants
+    from .gamedata_snapshot import ROOM_SLUGS
+
     alien = state.alien
-    if alien is not None and not alien.alive:
-        return SCORE_ALIEN_DEAD          # $60DF
-    if not any(c.alive for c in state.crew.values()
-               if c.id != state.android_id):
-        return SCORE_EGGS_UNLEASHED      # $611C — clamps to 0
-    return 0
+    if alien is not None and (alien.damage >= constants.ALIEN_DAMAGE_TO_KILL
+                              or not alien.alive):
+        return SCORE_ALIEN_DEAD                              # $60DF
+    if not _ship_flag(state):
+        return SCORE_EGGS_UNLEASHED                          # $611C
+    if (alien is not None and alien.room_id == ROOM_SLUGS[0x22]
+            and state.narcissus_launched):
+        return SCORE_EGGS_UNLEASHED
+    return SCORE_ALIEN_DEAD                                  # $60DF
 
 
 def competence_rating(state: GameState) -> int:
@@ -136,7 +167,7 @@ def competence_rating(state: GameState) -> int:
             score -= INSANE_PENALTY       # $61F6
     if score >= SCORE_OVERFLOW_AT:
         return 0                          # $6221
-    if state.phase is GamePhase.LOST:     # the `$64CF == 0` gate
+    if not _ship_flag(state):             # `$6229`: the `$64CF == 0` gate (DISC-351)
         damage = _damage_score(state)
         if damage is not None:
             score += DAMAGE_BUDGET - damage

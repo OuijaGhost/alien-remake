@@ -479,7 +479,8 @@ def test_a_hull_breach_incapacitates_the_whole_crew() -> None:
     assert not [
         c for c in living if c.health >= K.HEALTH_WOUNDED_AT_LEAST
     ], "someone can still act after the ship was holed"
-    assert sim.state.alien is not None and sim.state.alien.damage == 0
+    # DISC-351: `$5DC1 LDA #$64 / STA $7D45` - the ending reads THE ALIEN IS DEAD.
+    assert sim.state.alien is not None and sim.state.alien.damage == 100
 
 
 def test_updated_is_still_winnable_with_the_breach_gates_on() -> None:
