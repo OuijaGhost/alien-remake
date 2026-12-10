@@ -354,26 +354,23 @@ def test_alien_slips_through_an_already_open_grille() -> None:
 
 
 def test_wounded_alien_hunts_on_the_shorter_pursuit_timer() -> None:
-    # Full disassembly §8.10 / D-012: a wounded Alien's aggression rises and it
-    # acts on the shorter pursuit timer — an undamaged one never does.
+    # **DISC-335.** The hunt latch `$64B4` is set only by the hunt roll after a
+    # crew hit (`$4CB8`), not rolled by the chooser; the chooser only reads it.
     ship = _compass_ship()
     state = GameState(crew={})
-    calm = Alien(room_id="A", damage=0)
+    calm = Alien(room_id="A", damage=40)                     # wounded, not latched
     advance_alien(ship, state, calm, FixedRandom(value=0.0))
-    assert calm.timer == constants.ALIEN_MOVE_TICKS          # never hunts
+    assert calm.timer == constants.ALIEN_MOVE_TICKS          # no latch, no pursuit
 
-    # **[C $8A36] D-159** — the hunt latch `$64B4` is only consulted by the
-    # grille-INTACT dispatcher (`$89F7`); `alien_choose_move`, which runs when
-    # `$8676` reads 0, never looks at it and always loads `#$3C`. So the room
-    # needs a grille still in place for a pursuit timer to be possible at all.
-    # `_compass_ship()` has none, which under `$8676` semantics is the
-    # already-open case.
+    # **[C $8A36] D-159** — the latch is only read by the grille-INTACT
+    # dispatcher (`$89F7`); `alien_choose_move`, which runs when `$8676` reads
+    # 0, never looks at it. So the room needs a grille still in place.
     shut = _compass_ship()
     shut.grilles.append(Grille(room_id="A", is_open=False))
-    hurt = Alien(room_id="A", damage=40)                     # aggression -> 10/16
-    advance_alien(shut, state, hurt, FixedRandom(value=0.0))  # roll 0 < aggression
-    assert hurt.timer == constants.ALIEN_PURSUIT_TICKS       # hunting: faster
-    assert hurt.aggression == 0, "the $8A09 latch is spent by the move"
+    hurt = Alien(room_id="A", damage=40, hunting=True)
+    advance_alien(shut, state, hurt, FixedRandom(value=0.0))
+    assert hurt.timer == constants.ALIEN_PURSUIT_TICKS       # `$8A0C` #$14
+    assert not hurt.hunting, "`$8A09 STX $64B4`: the move clears the latch"
 
 
 def test_alien_without_a_grille_rerolls_into_a_move() -> None:
@@ -1951,6 +1948,45 @@ def test_a_single_candidate_kill_drops_the_latch_and_a_crowded_one_does_not() ->
     alien, state, victim = kill(2)
     assert not victim.alive and alien.met_crew and state.stowed_crew_id is None
     assert victim.room_id == "corridor_1"
+
+
+@pytest.mark.parametrize("roll, hunts", [(0, True), (1, True), (2, False), (15, False)])
+def test_the_hunt_roll_after_a_crew_hit(roll: int, hunts: bool) -> None:
+    """**[C $4C3F-$4CC6] DISC-335.** A hit the Alien survives rolls against
+    `$4781` = attackers with composure >= 4 (+1 each) + attackers whose first
+    item is an extinguisher (+1) + wounds/4. Here: one attacker, composure 5,
+    holding a prod, Alien at 4 wounds -> threshold 2. A landed roll sets the
+    latch and `$64A0`, gives the crew it lists +1 composure, and the Alien
+    decides at once; a miss changes nothing."""
+    from alien_remake.core.orders import Order
+
+    sim = Simulation(rng=random.Random(1))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    ripley = s.crew["ripley"]
+    ripley.room_id, ripley.fear = "corridor_1", 5
+    s.alien = Alien(room_id="corridor_1", timer=33, damage=4)
+    a = s.alien
+
+    class Rolls:
+        def randrange(self, n: int) -> int:
+            return roll
+
+    sim.rng = Rolls()                                  # type: ignore[assignment]
+    sim._orders_in_flight = [Order("ripley", OrderType.ATTACK, None)]
+    before = ripley.fear
+    sim._hunt_roll()
+    assert a.provoked is hunts                         # $4CB5 STA $64A0
+    assert ripley.fear == before + (1 if hunts else 0)
+    if hunts:
+        # `$4CC6 JSR alien_ai_dispatch` at once. CORRIDOR 1's grille is in
+        # place, so the hunting decision takes a surface room, clears the
+        # latch (`$8A09`) and runs on the pursuit timer (`$8A0C`).
+        assert a.timer == constants.ALIEN_PURSUIT_TICKS and not a.hunting
+    else:
+        assert a.timer == 33 and not a.hunting
 
 
 def test_the_alien_can_reach_every_deck_through_its_route_tables() -> None:

@@ -38,6 +38,7 @@ class SimulationState:
     #: Pending orders, oldest first. An order is a *standing intention*: a new
     #: one for the same crew member replaces theirs rather than stacking.
     _orders: deque[Order]
+    _orders_in_flight: list[Order]
     #: Ids whose `$64EE,Y` expired this pass, recomputed by `_pump_characters`
     #: at the top of every `advance` (D-168).
     _due: set[str]

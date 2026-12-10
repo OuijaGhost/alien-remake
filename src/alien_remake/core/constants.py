@@ -234,7 +234,10 @@ ALIEN_DIR_BOUNDS = (3, 6, 9)
 # hunting the Alien acts on the shorter pursuit timer (`$14` = 20) instead of the
 # normal 70. So the more you wound it, the faster it comes after you.
 ALIEN_PURSUIT_TICKS = 20        # `$14` move timer while hunting
-AGGRESSION_DAMAGE_DIVISOR = 4   # `$4781 += $7D45[0] / 4` per action
+AGGRESSION_DAMAGE_DIVISOR = 4   # [C $4C9F] `$4781 += $7D45[0] / 4` in the hunt roll
+#: [C $4C76 CMP #$04] an attacker with composure >= 4 adds 1 to the hunt roll's
+#: threshold (DISC-335).
+HUNT_ROLL_COMPOSURE = 4
 
 # (The invented `LETHAL_ITEM_IDS` "lethal subset" was removed in FV-1.6, 2026-07-11:
 # there is no lethal subset and no kill odds — combat is deterministic per item.

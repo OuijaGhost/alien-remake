@@ -358,6 +358,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-332](#disc-332-the-sid-reads-are-audio-only-vice-s-dummy-sound-device-makes-d-074-s-and-d-148-s-captures-suspect) | 2026-12-09 | the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect |
 | [DISC-333](#disc-333-meeting-the-selected-character-gives-the-alien-a-20-pass-timer) | 2026-12-08 | meeting the selected character gives the Alien a 20-pass timer |
 | [DISC-334](#disc-334-a-duct-choice-is-re-decided-while-crew-are-with-the-alien-8c72-jmp-89b4) | 2026-12-08 | a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`) |
+| [DISC-335](#disc-335-the-hunt-latch-is-set-only-by-a-crew-hit-and-it-holds-until-a-hunting-move) | 2026-12-08 | the hunt latch is set only by a crew hit, and it holds until a hunting move |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16560,3 +16561,54 @@ streams, ROM `$89B4` called in the oracle with crew poked into slot 1) and a
 as it was - 627 differ); the main `chooser` grid unchanged (735, all A7 or the
 unreachable NARCISSUS state). Idle gate (`out/oracle/gate/A4.json`) unchanged:
 2 of 7 outside, as expected for a rule this rare.
+
+## DISC-335 - the hunt latch is set only by a crew hit, and it holds until a hunting move
+
+**Found:** 2026-12-08 by the oracle investigation (`hunt-latch-only-after-a-hit`,
+`hunt-latch-refuses-duct-89ce`, `hunt-latch-in-duct-8a8d`,
+`crowd-fear-is-a-repel-reward-not-crowding`; the refuted
+`crowd-fear-every-alien-action` and `aggr-4781-shared-and-crowd-sourced`
+described parts of it); fixed 2026-12-09.
+
+**What the original does.** `$64B4` has two writers. `$4CB8` sets it (with
+`$64A0` at `$4CB5`) only in the hunt roll `$4C3F-$4CC6`, reached from
+`$4987`/`$49E8` after a crew hit the Alien survives (anything but the
+harpoon) or an extinguisher use: `$4781` is rebuilt from zero - +1 for each
+attacker in the Alien's room and duct state with health >= 2, a pending ATTACK
+(`$650C,Y` = 2) and composure `$6571,Y` >= 4, +1 if the first item it holds
+(`find_room_object $45BA`, `$82E3` in order) is an extinguisher (8-11) - then
+`+ $7D45[0] >> 2`, and `rng < $4781` lands it. On success `raise_crowd_fear
+$4CE8` gives the first three crew it listed +1 composure (1-9 only),
+`stop_active_play` runs, and `$4CC6 JSR alien_ai_dispatch` decides the
+Alien's next move at once (with the latch set, `$89AF` skips `guard_6562`).
+`$8A07 LDX #$00 / $8A09 STX $64B4` clears it, only when a hunting decision on
+the grille-shut path picks a surface room other than its own (timer 20,
+`$8A0C`). In between it persists: the shut-grille chooser refuses the duct on
+15 (`$89CB/$89CE`) and re-rolls self-references (`$89FF/$8A04`); the duct
+chooser refuses to emerge on 13-15 (`$8A8D/$8A90 BNE $8A86`, past the 15
+test), so a latched Alien in the ducts cannot come out; `$8ADC LDA $64A0`
+keeps the encounter gate shut while provoked.
+
+**What the remake did.** It rolled the latch on every grille-shut decision
+from an `aggression` that grew with the Alien's wounds, cleared it on every
+pass, set it at the moment the ROM clears it, never read it in the ducts or on
+the duct roll, had no hunt roll after an attack, and ran `raise_crowd_fear`
+as a crowding bonus on every Alien turn.
+
+**Action:** `core/alien.py` - `Alien.hunting` is the persistent `$64B4`,
+`Alien.provoked` is `$64A0`; `_roll_hunt` is gone; the choosers read the latch
+(`$89CB`, `$89F7`, `$8A8D`) and only `$8A09` clears it; `begin_alien_action`
+is the public name of the chooser. `core/sim/orders.py` - `_hunt_roll` after
+a surviving hit or an extinguisher use, with `raise_crowd_fear` and the
+immediate dispatch. `core/sim/__init__.py` - no crowding bonus per turn.
+Not modelled: `$64A0`'s clear at `$8CBD` (needs `$6564`) and the `$4068` side
+path; the extinguisher's charge test (box I6) - every extinguisher ATTACK
+rolls.
+
+**Measured:** `tools/diff_chooser.py` now compares the latch after each
+decision too: the `chooser` grid went from 735 differing cases (672 of them
+these latch rules) to 63, all the unreachable NARCISSUS-grille-0 state; the
+`redecide` grid stays at 0. Idle gate unchanged (no hits in idle play).
+Winnability re-swept: ORIGINAL 12/16, UPDATED with the gates 3 -> 1 (seed 11),
+turn-based UPDATED at ap=5 3 -> 2 (seeds 6, 15); the pins moved to 11 and 6.
+UPDATED is now far under DEC-044's band - box Z3, the owner's call.

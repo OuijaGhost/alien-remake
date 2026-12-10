@@ -15,11 +15,11 @@ rolls a uniform 0-15 (``rng $888F``) in ``alien_choose_move ($8A36)`` and:
   ``LDA #$3C``; the old ``70`` came from ``$6581``, which is read only inside
   the *separate* in-duct dispatcher ``alien_ai ($8A74)`` for duct-to-duct
   travel — a distinct, currently-unmodeled mechanic, not the surface timer),
-  or the shorter ``ALIEN_PURSUIT_TICKS`` when the wounded Alien is hunting (see
-  ``_roll_hunt``).
+  or the shorter ``ALIEN_PURSUIT_TICKS`` for the move that clears the hunt
+  latch (``Alien.hunting``, set after a crew hit it survives - DISC-335).
 * **roll 12-15** — slips into its room's duct through the grille and stays
   hidden for ``ALIEN_DUCT_TICKS`` (40) ticks. (The "ALIEN GONE THROUGH GRILLE"
-  message.) Rooms without a grille reroll into a surface move.
+  message.) CORRIDOR_6, the one room with no grille, takes it too (DISC-329).
 
 The encounter side is **doubly random**, and wounds exactly one crew member
 (D-177, ``$413C``-``$41F7``). ``$4152 CMP #$07`` skips the attack entirely on 7
@@ -280,12 +280,20 @@ class Alien:
     #: *previous* dispatch left set, because `$89B1 JSR guard_6562` runs before
     #: the move logic while `$8AE4`/`$8B13` run after it.
     corrode_pending: bool = False
-    #: The ROM's `$64B4` — the hunting latch, set by `$4CB3` when the
-    #: aggression roll lands and cleared at `$8A09` once the provoked move
-    #: completes. While set the creature does **not** corrode (`$89AF`), will
-    #: not enter a duct (`$89CE`/`$8A90`), and moves on the 20-tick pursuit
-    #: timer. A wounded Alien stops eating the ship and comes after you.
+    #: **The ROM's `$64B4` - the hunt latch (DISC-335).** Written in two places
+    #: only: `$4CB8` sets it when the hunt roll after a crew hit lands
+    #: (`Simulation._hunt_roll`), and `$8A09` clears it when a hunting decision
+    #: on the grille-shut path picks a surface room other than its own. It
+    #: persists across every other action. While set the creature does **not**
+    #: corrode (`$89AF`), will not take the duct from a shut-grille room
+    #: (`$89CB/$89CE`), cannot emerge from the ducts (`$8A8D/$8A90`), and its
+    #: clearing move runs on the 20-pass pursuit timer (`$8A0C`).
     hunting: bool = False
+    #: **The ROM's `$64A0` (DISC-335)**, set with `$64B4` at `$4CB5`. While set
+    #: the encounter gate does not fire (`$8ADC LDA $64A0 / BNE $8AE4`).
+    #: Cleared only by new-game init (`$65A9`) and `reset_attack_state`'s side
+    #: path `$8CBD` (latch dropping with `$6564` set) - not modelled yet.
+    provoked: bool = False
     #: The ROM's `$6562` — an attack sequence is on screen. **DISC-330:** it is
     #: written only by `reset_attack_state $8C80` (`$8C85` clears it, `$8CD9
     #: INC` raises it again when crew are with the Alien), so it stays up for
@@ -551,12 +559,18 @@ def _begin_duct_action(ship: ShipMap, alien: Alien, rng: random.Random) -> bool:
     room's grille is still shut, roll 15 is re-rolled (`$8A7A`-`$8A83`).
     """
     assert alien.room_id is not None
+    # `$8A77 LDA $8676,Y / BEQ $8A86`: under a shut grille the first rolls go
+    # through `$8A7C`, which refuses 15 (`$8A83 JMP $8A7C`). **DISC-335:** with
+    # the hunt latch set, 13-15 (emerge) is refused at `$8A8D/$8A90 BNE $8A86`,
+    # which re-rolls past the 15 test - so a latched Alien cannot come out.
+    shut_test = _grille_is_shut(ship, alien.room_id)
     while True:
         roll = rng.randrange(constants.ALIEN_ROLL_SIDES)
-        if roll == constants.ALIEN_DUCT_BLOCKED_REROLL and _grille_is_shut(
-            ship, alien.room_id
-        ):
+        if shut_test and roll == constants.ALIEN_DUCT_BLOCKED_REROLL:
             continue                       # $8A83 JMP $8A7C
+        if roll >= constants.ALIEN_DUCT_EMERGE_FROM and alien.hunting:
+            shut_test = False
+            continue                       # $8A90 BNE $8A86
         break
     if roll >= constants.ALIEN_DUCT_EMERGE_FROM:
         # Emerge here: `$8A92` targets this room without bit 7 and arms 40.
@@ -607,7 +621,7 @@ def _surface_shut(ship: ShipMap, room_id: str) -> bool:
     return _grille_is_shut(ship, room_id) or room_id == _NARCISSUS_SLUG
 
 
-def _begin_action(
+def begin_alien_action(
     ship: ShipMap, alien: Alien, rng: random.Random, state: GameState | None = None,
 ) -> None:
     """Roll the next action exactly as the decoded routine does.
@@ -630,8 +644,9 @@ def _begin_action(
             applied = _begin_duct_action(ship, alien, rng)
         else:
             if hunting is None:
-                # [C $89F7] D-159 - the hunt latch `$64B4`, read once.
-                hunting = _surface_shut(ship, alien.room_id) and _roll_hunt(alien, rng)
+                # [C $89CB/$89F7] the hunt latch `$64B4`, read (never rolled)
+                # here; only the grille-shut path reads it (DISC-335).
+                hunting = _surface_shut(ship, alien.room_id) and alien.hunting
             applied = _begin_surface_action(ship, alien, rng, hunting)
         if not applied or state is None or not _crew_with_alien(state, alien):
             return
@@ -692,6 +707,8 @@ def _begin_surface_action(
     for _ in range(_MAX_MOVE_ROLLS):
         roll = rng.randrange(constants.ALIEN_ROLL_SIDES)
         if roll >= duct_at:
+            if hunting:
+                continue                       # `$89CB LDX $64B4 / $89CE BNE $89C4`
             if shut and alien.room_id == _NARCISSUS_SLUG:
                 continue                       # `$89D0-$89D5` re-roll (shut path only)
             if not _room_has_grille(ship, alien.room_id) and not ship.duct_exits(
@@ -737,8 +754,7 @@ def _begin_surface_action(
         alien.dest_id = dest
         alien.dest_in_duct = False             # a surface route: bit 7 clear
         if hunting:
-            alien.aggression = 0               # `$8A09 STX $64B4` — latch spent
-            alien.hunting = True               # `$4CB8 STA $64B4` — no corroding
+            alien.hunting = False              # `$8A07 LDX #$00 / $8A09 STX $64B4`
             alien.timer = constants.ALIEN_PURSUIT_TICKS       # `$8A0C` #$14
         else:
             alien.timer = constants.ALIEN_MOVE_TICKS          # `$89F2` #$3C
@@ -748,28 +764,6 @@ def _begin_surface_action(
     alien.dest_id = None
     alien.timer = constants.ALIEN_MOVE_TICKS
     return False
-
-
-def _roll_hunt(alien: Alien, rng: random.Random) -> bool:
-    """Is `$64B4` set for this action? — **[C $4C9C-$4CB8]**
-
-    `$4781` is a threat accumulator that grows by `damage/4` every pass; when
-    `rng(0-15) < $4781` the game sets `$64B4` (and `$64A0`) and gives the
-    creature a provoked turn. An undamaged Alien never hunts (the accumulator
-    stays 0), so this returns early **without consuming an rng draw** — the
-    unhurt Alien's RNG sequence is unchanged, which several calibrated tests
-    depend on.
-
-    The latch it models is consumed at `$8A09` once a hunting turn actually
-    produces a move, which is why `_begin_action` zeroes `aggression` there.
-    """
-    if alien.damage <= 0:
-        return False
-    alien.aggression = min(
-        constants.ALIEN_ROLL_SIDES - 1,
-        alien.aggression + alien.damage // constants.AGGRESSION_DAMAGE_DIVISOR,
-    )
-    return rng.randrange(constants.ALIEN_ROLL_SIDES) < alien.aggression
 
 
 def advance_alien(
@@ -826,9 +820,9 @@ def advance_alien(
     # ordinary turn after the latch drops. An encounter pass does not move and
     # does not corrode (0 of 276 in the original).
     #
-    # Not modelled here: the `$64A0` half of the gate (set with `$64B4` by the
-    # hunt roll `$4CB5`, box A6) - an idle, unhurt Alien never has it set.
-    if alien.met_crew:
+    # `$8ADC LDA $64A0 / BNE $8AE4`: a provoked Alien takes its ordinary turn
+    # even with the latch set (DISC-335).
+    if alien.met_crew and not alien.provoked:
         alien.timer = constants.ALIEN_ENCOUNTER_HOLD_TICKS   # $413C LDA #$28
         alien_encounter(state, alien, rng)
         return
@@ -848,7 +842,6 @@ def advance_alien(
         and not alien.attack_sequence      # `$8EBD LDA $6562 / BNE rts`
         and not alien.hunting              # `$89AF LDX $64B4 / BNE`
     )
-    alien.hunting = False                  # `$8A09` - the latch is spent
     arrived = alien.dest_id is None or alien.dest_id == alien.room_id
     # The duct state this move lands in (`$64E6` bit 7); a held position
     # (no target) keeps the current one.
@@ -880,7 +873,7 @@ def advance_alien(
             alien.dest_in_duct = lands_in_duct
             return
         alien.in_duct = lands_in_duct
-    _begin_action(ship, alien, rng, state)          # with the `$8C6B` re-decide
+    begin_alien_action(ship, alien, rng, state)          # with the `$8C6B` re-decide
     return
 
 
@@ -1093,3 +1086,7 @@ def resolve_attack(
         alien.alive = False
         return AttackResult(hit=True, killed=True)
     return AttackResult(hit=True, killed=False)
+
+
+#: The chooser's old private name, kept for tests and tools.
+_begin_action = begin_alien_action

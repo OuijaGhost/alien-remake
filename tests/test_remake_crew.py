@@ -321,21 +321,19 @@ def test_injury_lengthens_the_walk_duration() -> None:
     c.wound()                                    # health 4 -> 3
 
 
-def test_crowding_raises_fear_but_a_pair_does_not() -> None:
-    # Full disassembly (D-011, raise_crowd_fear $4CE8): >=3 crew sharing a room
-    # each get more nervous per tick; fewer than that do not. D-031: the real
-    # routine also skips anyone whose fear is already 0, so this fixture seeds
-    # the trio with a starting fear to actually observe the bump.
+def test_crowding_alone_raises_nothing() -> None:
+    # **DISC-335.** `raise_crowd_fear ($4CE8)` has one caller, the hunt roll's
+    # success branch (`$4CC3`): it is the crew's reward for provoking the
+    # Alien with an attack, not a per-turn crowding effect. Three crew sharing
+    # a room with nothing happening stay as they are.
     ship = _line_ship()
     trio = {
         cid: CrewMember(cid, cid.title(), Role.CAPTAIN, "A", fear=1)
         for cid in ("a", "b", "c")
     }
-    trio["d"] = CrewMember("d", "D", Role.CAPTAIN, "B", fear=1)  # alone in B
     sim = Simulation(state=GameState(crew=trio, alien=Alien(room_id=None)), ship=ship)
     sim.advance()
-    assert all(sim.state.crew[c].fear == 1 + constants.FEAR_BUMP_CROWDED for c in "abc")
-    assert sim.state.crew["d"].fear == 1  # not crowded
+    assert all(sim.state.crew[c].fear == 1 for c in "abc")
 
 
 def test_crowding_does_not_spook_a_calm_crew_member() -> None:

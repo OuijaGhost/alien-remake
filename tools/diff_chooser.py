@@ -146,7 +146,7 @@ class _Original:
         self.st.update(gen=_stream(first, s), n=0)
         ok = m.call(0x89B4, max_frames=20) and self.st["n"] <= LIMIT
         return {"ok": ok, "tgt": m.peek(0x64E6)[0], "tmr": m.peek(0x64EE)[0],
-                "n": self.st["n"]}
+                "n": self.st["n"], "hunt1": m.peek(0x64B4)[0]}
 
 
 def _remake(sim: Any, case: Case) -> dict[str, Any]:
@@ -162,10 +162,8 @@ def _remake(sim: Any, case: Case) -> dict[str, Any]:
     saved = g.is_open if g else None
     if g:
         g.is_open = grille == 0
-    al = A.Alien(room_id=slug[room], in_duct=bool(duct))
+    al = A.Alien(room_id=slug[room], in_duct=bool(duct), hunting=bool(hunt))
     rolls = _Rolls(_stream(first, s))
-    keep = A._roll_hunt
-    A._roll_hunt = lambda a, r, _h=bool(hunt): _h
     try:
         state = None
         if crew >= 0:
@@ -177,14 +175,13 @@ def _remake(sim: Any, case: Case) -> dict[str, Any]:
     except _Exhausted:
         ok = False
     finally:
-        A._roll_hunt = keep                      
         if g:
             g.is_open = saved
     if al.dest_id is None:
         tgt = room | (0x80 if al.in_duct else 0)
     else:
         tgt = slug.index(al.dest_id) | (0x80 if al.dest_in_duct else 0)
-    return {"ok": ok, "tgt": tgt, "tmr": al.timer, "n": rolls.used}
+    return {"ok": ok, "tgt": tgt, "tmr": al.timer, "n": rolls.used, "hunt1": int(al.hunting)}
 
 
 def cause(case: Case, why: list[str]) -> str:
@@ -212,7 +209,8 @@ def sweep(cases: Iterable[Case], orig: _Original | None = None) -> tuple[int, li
             ("rolls-consumed", o["n"] != r["n"]),
             ("room", (o["tgt"] & 0x7F) != (r["tgt"] & 0x7F)),
             ("duct-bit", (o["tgt"] & 0x80) != (r["tgt"] & 0x80)),
-            ("timer", o["tmr"] != r["tmr"])) if differs]
+            ("timer", o["tmr"] != r["tmr"]),
+            ("latch-after", o["hunt1"] != r["hunt1"])) if differs]
         if why:
             bad.append({"case": list(case), "why": why, "cause": cause(case, why),
                         "rom": o, "remake": r})

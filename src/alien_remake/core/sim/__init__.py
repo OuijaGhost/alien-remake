@@ -176,6 +176,8 @@ class Simulation(OrderMixin, SpecialsMixin):
             self.state.jones_room_id = rooms[0].id if rooms else None
         # Structured PCS orders, queued and consumed on tick boundaries.
         self._orders: deque[Order] = deque()
+        #: The orders being resolved this pass (`$650C,Y` for the hunt roll).
+        self._orders_in_flight: list[Order] = []
         # Jones's walk countdown (he moves on the shared timer
         # engine — slot 8 of the game's character arrays — not by coin-flip).
         self._jones_timer = constants.JONES_MOVE_TICKS   # D-153 ($88B6)
@@ -822,44 +824,17 @@ class Simulation(OrderMixin, SpecialsMixin):
         return crew.id in self._due
 
     def _apply_fear_stressors(self) -> None:
-        """Raise crew fear from the decoded stressors (DISASSEMBLY §8.9, D-011).
+        """The death stressor (DISASSEMBLY §8.9, D-059).
 
-        * **Crowding** — while at least ``CROWD_THRESHOLD`` (3) crew share a room,
-          each of them **who is already unnerved** gets ``FEAR_BUMP_CROWDED``
-          (the game's ``raise_crowd_fear $4CE8``: "some get nervous when they're
-          all in a room at once"). **D-031 (2026-07-24), applied to code:** the
-          real routine reads `LDA $7D55,X / BEQ skip` *before* the `INC` — a
-          crew member whose fear is currently exactly 0 (calm) is skipped
-          entirely. Crowding only amplifies existing unease; it cannot spook a
-          calm crew member on its own. This was found while re-examining why
-          the live runs never observed a single fear rise despite
-          apparently-satisfied crowding: if the tested crew's fear had already
-          decayed to 0 by the time crowding was engineered, the real game would
-          produce exactly that null result too — a plausible, code-supported
-          explanation for the earlier mystery, not just a guess.
-        * **Corpse** — a crew member sharing a room with a *dead* crew member gets
-          ``FEAR_BUMP_CORPSE`` (the "'S BODY IS HERE" stressor). Whether this one
-          shares the same zero-fear skip is unconfirmed (`[?]`, D-031) — the exact
-          corpse-discovery `INC $7D55` site couldn't be pinned down separately
-          from `raise_crowd_fear` in this pass, so it is still applied
-          unconditionally here.
-
+        Crowding used to be raised here every Alien turn as
+        ``raise_crowd_fear $4CE8``; DISC-335 found that routine is reached only
+        from the hunt roll's success branch (`_hunt_roll`), so it lives there.
         Fear is clamped to 0..``FEAR_MAX`` by ``CrewMember.bump_fear``.
         """
-        by_room: dict[str, list[CrewMember]] = {}
-        rooms_with_corpse: set[str] = set()
-        for c in self.state.crew.values():
-            if c.room_id is None:
-                continue
-            if c.alive:
-                by_room.setdefault(c.room_id, []).append(c)
-            else:
-                rooms_with_corpse.add(c.room_id)
-        for room_id, occupants in by_room.items():
-            if len(occupants) >= CROWD_THRESHOLD:
-                for c in occupants:
-                    if c.fear > 0:  # D-031: raise_crowd_fear skips fear==0
-                        c.bump_fear(FEAR_BUMP_CROWDED)
+        # **DISC-335:** crowding no longer raises anything here.
+        # `raise_crowd_fear ($4CE8)` is reached only from the hunt roll's
+        # success branch (`$4CC3`), when a crew attack provokes the Alien -
+        # see `_hunt_roll`. It was running as a crowding bonus every turn.
         # **DIRECTION CORRECTED (D-059).** The old rule raised the value by
         # +1 per tick for every crew member sharing a room with a corpse. The
         # value is **composure** (high = calm), and the ROM's death stressor

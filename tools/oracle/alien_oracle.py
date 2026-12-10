@@ -329,6 +329,7 @@ def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
     )
     s.alien.dest_in_duct = bool(tgt & 0x80)
     s.alien.hunting = bool(c["hunt"][0])
+    s.alien.provoked = bool(c["a0"][0])          # $64A0
     s.alien.aggression = 0
     s.alien.damage = c["hp"][0]
     s.alien.met_crew = bool(c["a3"][0])            # $64A3

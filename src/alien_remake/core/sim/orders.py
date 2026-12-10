@@ -26,6 +26,7 @@ from collections import deque
 
 from .. import constants, gamedata_snapshot
 from ..alien import (
+    begin_alien_action,
     JONES_ROLL_SIDES,
     add_room_damage,
     advance_alien,
@@ -571,6 +572,14 @@ class OrderMixin(SimulationState):
                 self._hull_breach()
             else:
                 add_room_damage(self.state, room_id, amount)
+        # **[C $4987/$49E8 -> $4C3F] DISC-335 - the hunt roll.** A hit the
+        # Alien survives (anything but the harpoon) or an extinguisher use
+        # jumps to `$4C3F`, the only place the hunt latch is ever set.
+        if not result.killed and (
+            (result.hit and item_type_id != "harpn_gun")
+            or item_type_id == "fire_extng"
+        ):
+            self._hunt_roll()
         if result.killed:
             room = self.ship.rooms.get(room_id)
             airlocked = bool(
@@ -583,6 +592,59 @@ class OrderMixin(SimulationState):
             )
             self.state.phase = GamePhase.WON
         return OrderOutcome.COMPLETED
+    def _hunt_roll(self) -> None:
+        """`$4C3F-$4CC6` - does the wounded Alien turn on its attackers?
+
+        ::
+
+            4C3F  $4781 = 0; list the crew in the Alien's room and duct state
+                  with health >= 2 ($4C3C-$4C3E, the first three); for each
+                  one whose pending action is ATTACK ($650C,Y = 2):
+            4C73    +1 if composure $6571,Y >= 4
+            4C80    +1 if the first item it holds is an extinguisher (8-11)
+            4C9C  $4781 += $7D45[0] >> 2           ; the Alien's wounds / 4
+            4CA8  JSR rng / CMP $4781 / BCC $4CB3  ; roll < $4781 -> hunt
+            4CB5  STA $64A0 / STA $64B4            ; provoked, hunting
+            4CC3  JSR raise_crowd_fear             ; the crew it lists: +1
+            4CC6  JSR alien_ai_dispatch            ; and it decides at once
+
+        `$4781` is scratch, rebuilt from zero here every time. The composure
+        test uses `effective_composure`, the remake's `$6571`.
+        """
+        alien = self.state.alien
+        if alien is None or alien.room_id is None:
+            return
+        attackers = {
+            o.crew_id for o in self._orders_in_flight if o.type is OrderType.ATTACK
+        }
+        listed: list[CrewMember] = []
+        threat = 0
+        for c in self.state.crew.values():                  # slots 1-7, in order
+            if not (c.alive and c.room_id == alien.room_id
+                    and c.in_duct == alien.in_duct
+                    and c.health >= constants.CREW_INCAPACITATED_BELOW):
+                continue
+            listed.append(c)
+            if c.id not in attackers:
+                continue
+            if self.effective_composure(c) >= constants.HUNT_ROLL_COMPOSURE:
+                threat += 1
+            first = next((it for it in self.state.items.values()
+                          if it.holder == c.id), None)       # $82E3 in order
+            if first is not None and first.type_id == "fire_extng":
+                threat += 1
+        threat += alien.damage // constants.AGGRESSION_DAMAGE_DIVISOR
+        if self.rng.randrange(constants.ALIEN_ROLL_SIDES) >= threat:
+            return                                          # $4CB0 clear_char_action
+        alien.provoked = alien.hunting = True               # $4CB5 / $4CB8
+        # `raise_crowd_fear ($4CE8)`: the first three listed, composure 1-9, +1.
+        for c in listed[:3]:
+            if 0 < c.fear < constants.COMPOSURE_MAX:
+                c.bump_fear(1)
+        # `$4CC6 JSR alien_ai_dispatch`: with `$64B4` set, `$89AF` skips
+        # `guard_6562` and the chooser runs now.
+        begin_alien_action(self.ship, alien, self.rng, self.state)
+
     def _action_delay_for(self, crew: CrewMember) -> int:
         """`compute_action_delay ($4042)`'s value for this crew member."""
         return constants.action_delay(self._slot_of(crew), crew.health)
@@ -635,6 +697,7 @@ class OrderMixin(SimulationState):
     def _process_orders(self) -> None:
         """Consume the order queue for one tick, re-queuing the survivors."""
         pending = list(self._orders)
+        self._orders_in_flight = pending
         self._orders.clear()
         outcomes: list[tuple[Order, OrderOutcome]] = []
         for order in pending:
