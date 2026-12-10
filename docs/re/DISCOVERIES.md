@@ -3211,11 +3211,13 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 
       8C6B  JSR find_crew_with_alien
       8C6E  CPY #$08 / BEQ $8C75    ; Y == 8 = "none found" -> RTS
-      8C72  JMP $89B4               ; otherwise -> the encounter handler
+      8C72  JMP $89B4               ; otherwise -> choose again
 
-  i.e. after the Alien moves, if any crew member is now in its room the
-  encounter path runs; otherwise nothing happens. `Y == 8` is the not-found
-  sentinel (crew occupy slots 1..7).
+  *Corrected by DISC-334:* `$89B4` is the chooser, not an encounter handler.
+  `alien_apply_move` ends a duct entry (`$89E5`) or a duct crawl (`$8AB1`),
+  and when `find_crew_with_alien` finds a crew member in the Alien's room
+  with its duct flag and health >= 2 the whole decision is re-rolled.
+  `Y == 8` is the not-found sentinel (crew occupy slots 1..7).
 - **`init_c ($5DEB)`** — the **title** screen's VIC setup (called from `$4023`),
   distinct from the selection screen's `sub_screen_setup ($5FC3)`: sprites off
   (`$D015`/`$D01B` = 0), `$D025` = 7 / `$D026` = 1 (sprite multicolours),
@@ -4363,10 +4365,11 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
   evidence the player sees the change. Anything reopened must now be reproduced
   through `run_app`/`PygameRenderer`, not `Simulation` alone.
 - **★ P3-4 — the attack BLANKS the map, and the routine that does it was one
-  call away all along.** `begin_active_seq ($8D1A)` is two instructions::
+  call away all along.** `begin_active_seq ($8D1A)` is four instructions::
 
       8D1A  JSR clear_map_colors   ; $7EE5 — fill the 30x18 colour area with 0
       8D1D  JSR begin_active_play  ; $4F90 — siren + composite
+      8D20  LDA #$14 / STA $64EE   ; the Alien's timer -> 20 (DISC-333)
 
   `clear_map_colors` is the same routine the duct map uses (D-092). Black ink on
   a black background makes the deck plan **vanish**, and only then is the Alien
@@ -4777,7 +4780,9 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
   what `$6586` — labelled "9 per-character walk durations" since the tables
   were first decoded — actually is.
 - **★ Nothing in `ALIEN.prg` reads `$6586` at all.** The only access anywhere
-  near it is `sub_beep ($659A)`: `LDA $6583,Y / STA $656E,Y` for 21 bytes. So
+  near it is the game-reset routine labelled `sub_beep` (entry `$6598`, loop at
+  `$659A`; it does far more than beep - DISC-328): `LDA $6583,Y / STA $656E,Y`
+  for 21 bytes. So
   the region from `$6583` is the **pristine backup of the runtime state block
   at `$656E`**, copied over it at game start — and the crew's starting
   composure table (`$6571`) sits inside that block.
