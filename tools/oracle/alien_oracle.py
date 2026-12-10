@@ -11,11 +11,17 @@ Needs, none of which is published with this repository:
 * a snapshot taken in play: `Archive/reference/walking.vsf` (or `ALIEN_VSF`)
 * the C64 ROMs: `C64_ROMS`, else the HeadlessVICE folder under `Archive/`
 
-    python tools/oracle/alien_oracle.py compare --runs 20
+    python tools/oracle/alien_oracle.py compare --runs 16 [--json out.json]
     python tools/oracle/alien_oracle.py trace --k 0          # cache one run
 
+`compare` ends with a gate table: per metric, each side's mean and standard
+error over its runs, `ok` when the means are within two standard errors of
+the difference.
+
 Original traces are cached under `out/oracle/` (git-ignored): a 4000-pass run
-takes about a minute, and every question after the first reuses it.
+takes about a minute, and every question after the first reuses it. The
+cache file name carries `oracle_rev()`, a hash of the emulator and the
+snapshot, so a change to either starts a fresh set instead of mixing them.
 """
 
 from __future__ import annotations
@@ -49,7 +55,11 @@ CELLS: dict[str, tuple[int, int]] = {
     "tgt": (0x64E6, 8),      # move targets (Alien: bit 7 = in the ducts)
     "duct": (0x6501, 8),     # in-duct flags
     "hunt": (0x64B4, 1),     # the Alien's hunt latch
-    "aggr": (0x4781, 1),     # threat accumulator
+    "aggr": (0x4781, 1),     # scratch of init_char_turn and the hunt roll ($4C3F)
+    "act": (0x650C, 8),      # pending action code per character
+    "andr": (0x64C3, 1),     # the android's slot
+    "reveal": (0x64CC, 1),   # the android's slot once revealed (D-126), else 0
+    "dead": (0x64C2, 1),     # the opening death's slot
     "a0": (0x64A0, 1),
     "a3": (0x64A3, 1),
     "s6562": (0x6562, 1),    # attack sequence on screen
@@ -63,6 +73,36 @@ CELLS: dict[str, tuple[int, int]] = {
 }
 
 
+def _no_power_throttling() -> None:
+    """Opt this process out of Windows' execution-speed throttling.
+
+    Windows 11 throttles processes it considers background (no window, as
+    every run from a tool or `Start-Process -WindowStyle Hidden` is): measured
+    here at 21 passes/s throttled against 67 unthrottled, and 15 parallel
+    workers left the machine at 11% load. `SetProcessInformation(...,
+    ProcessPowerThrottling, EXECUTION_SPEED off)` is the documented per-process
+    opt-out; it changes nothing outside this process."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class _State(ctypes.Structure):
+        _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG),
+                    ("StateMask", wintypes.ULONG)]
+
+    k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int,
+                                        ctypes.c_void_p, wintypes.DWORD]
+    state = _State(1, 1, 0)      # PROCESS_POWER_THROTTLING_EXECUTION_SPEED, off
+    k.SetProcessInformation(k.GetCurrentProcess(), 4,   # ProcessPowerThrottling
+                            ctypes.byref(state), ctypes.sizeof(state))
+
+
+_no_power_throttling()
+
+
 def _oracle():
     try:
         import c64oracle
@@ -71,6 +111,24 @@ def _oracle():
         sys.path.insert(0, src)
         import c64oracle
     return c64oracle
+
+
+def oracle_rev() -> str:
+    """A short hash of the emulator that will actually run: every `.py` of
+    the c64oracle package plus its compiled core (`.dll`/`.pyd`/`.so`).
+    The RNG mixes the jiffy byte `$A2` ($888F), so any change in emulated
+    timing changes the roll stream; cached traces are keyed by this so runs
+    from two emulator revisions are never mixed."""
+    import hashlib
+
+    pkg = Path(_oracle().__file__).parent
+    h = hashlib.sha1()
+    for f in sorted(pkg.iterdir()):
+        if f.suffix in (".py", ".dll", ".pyd", ".so"):
+            h.update(f.name.encode())
+            h.update(f.read_bytes())
+    h.update(SNAP.read_bytes() if SNAP.is_file() else b"")
+    return h.hexdigest()[:10]
 
 
 def available() -> bool:
@@ -83,14 +141,24 @@ def available() -> bool:
 
 
 def machine(k: int = 0):
-    """The original, loaded from the snapshot. `k` varies the run by nudging
-    the RNG's own two cells (`$6519`, `$651A`), which is the only state the
-    variation touches; k = 0 is the snapshot exactly as taken."""
+    """The original, loaded from the snapshot. `k` (0-255) varies the run by
+    nudging the RNG's own two cells, which is the only state the variation
+    touches; k = 0 is the snapshot exactly as taken.
+
+    The RNG's state is the pair (low nibble of `$6519`, low nibble of
+    `$651A`): `rng $888F` adds `$A2 + $6519 + $651A`, keeps `AND #$0F`
+    ($889B), stores the roll back to `$6519` ($88A7) and steps `$651A`
+    ($889E); the high nibble of `$651A` never reaches a roll. So the low
+    nibble of k moves `$6519` and the high nibble moves `$651A`'s low
+    nibble, giving 256 distinct starts. (The old `+37k` nudge only reached
+    `$651A` through 5k mod 16, so k and k+16 were the same run.)"""
     m = _oracle().Machine(roms=str(ROMS))
     m.load_vsf(str(SNAP))
     if k:
-        m.poke(0x651A, (m.peek(0x651A)[0] + 37 * k) & 0xFF)
-        m.poke(0x6519, (m.peek(0x6519)[0] + k) & 0x0F)
+        lo, hi = k & 0x0F, (k >> 4) & 0x0F
+        m.poke(0x6519, (m.peek(0x6519)[0] + lo) & 0x0F)
+        a = m.peek(0x651A)[0]
+        m.poke(0x651A, (a & 0xF0) | ((a + hi) & 0x0F))
     return m
 
 
@@ -123,7 +191,7 @@ def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict
     """{"passes": [{cell: [bytes]}...], "rolls": [[pass, caller, roll, a2]...]}.
 
     `caller` is the address of the `JSR rng` that asked for the roll."""
-    path = CACHE / f"orig_k{k}_p{passes}.json"
+    path = CACHE / f"orig_{oracle_rev()}_k{k}_p{passes}.json"
     if cache and path.is_file():
         return json.loads(path.read_text())
     m = machine(k)
@@ -144,7 +212,7 @@ def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict
         rows.append(row)
 
     run_passes(m, passes, on_pass)
-    out = {"k": k, "passes": rows, "rolls": rolls}
+    out = {"k": k, "oracle": oracle_rev(), "passes": rows, "rolls": rolls}
     if cache:
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
@@ -155,21 +223,41 @@ def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict
 
 # --------------------------------------------------------------- the remake
 
+def head_cells(k: int = 0) -> dict[str, list[int]]:
+    """The cells at the first main-loop head of run k: the same moment the
+    original's row 0 is sampled. The snapshot itself sits inside
+    `delay_routine $7562`, one `char_pump` before that head, so seeding from
+    the snapshot's own RAM would put the remake one pass behind (Alien timer
+    14 vs 13, DALLAS 43 vs 42, Jones's countdown and `$A2` too)."""
+    got: list[dict[str, list[int]]] = []
+    run_passes(machine(k), 1, lambda mm: got.append(read_cells(mm)))
+    return got[0]
+
+
 def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
-    """A `Simulation` in the snapshot's state. What is copied: crew rooms,
-    health and composure, the Alien (room, timer, target, duct flag, hunt
-    latch, threat, damage), Jones, the grilles and room damage. What is not:
-    each crew member's own action countdown and anything the remake keeps that
-    the ROM does not."""
+    """A `Simulation` in the original's state at a main-loop head (default:
+    `head_cells(0)`), so the remake's row 0 and the original's row 0 are the
+    same moment. What is copied: crew rooms, health, composure, duct flags,
+    each crew member's countdown (`$64EE,Y`) and a walk in progress (a MOVE_TO
+    to `$64E6,Y` when `$650C,Y` = 0 and the countdown runs: `resolve_char_move
+    $5156` takes the not-pending path to `dispatch_char_action $7244`); the
+    Alien (room, timer, target, duct flag, hunt latch, damage); the android
+    (`$64C3`) and whether it is revealed (`$64CC`); the opening death
+    (`$64C2`); Jones; the grilles and room damage. The Alien's `aggression`
+    starts at 0: `$4781` is scratch that both of its users clear first
+    (`$47A2`, `$4C41`). Not copied: anything the remake keeps that the ROM
+    does not."""
     from alien_remake.core import gamedata_snapshot as gd
     from alien_remake.core.alien import Alien
     from alien_remake.core.crew import ROSTER
+    from alien_remake.core.orders import Order, OrderType
     from alien_remake.core.sim import Simulation
 
-    c = cells if cells is not None else read_cells(machine(0))
+    c = cells if cells is not None else head_cells(0)
     slug = gd.ROOM_SLUGS
     sim = Simulation(rng=random.Random(seed))
     s = sim.state
+    sim._orders.clear()
     for i, (cid, _, _) in enumerate(ROSTER):
         crew, slot = s.crew[cid], i + 1
         room = c["loc"][slot]
@@ -177,6 +265,16 @@ def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
         crew.health, crew.fear = c["hp"][slot], c["fear"][slot]
         crew.alive = crew.health >= 2 and crew.room_id is not None
         crew.in_duct = bool(c["duct"][slot])
+        crew.step_timer = c["tmr"][slot]
+        dest = c["tgt"][slot] & 0x7F
+        if (crew.alive and crew.step_timer and c["act"][slot] == 0
+                and dest < len(slug) and dest != room):
+            sim._orders.append(Order(cid, OrderType.MOVE_TO, slug[dest]))
+    andr = c["andr"][0]
+    s.android_id = ROSTER[andr - 1][0] if 1 <= andr <= 7 else None
+    s.android_revealed = bool(c["reveal"][0])
+    dead = c["dead"][0]
+    s.opening_dead_crew_id = ROSTER[dead - 1][0] if 1 <= dead <= 7 else None
     tgt = c["tgt"][0]
     s.alien = Alien(
         room_id=slug[c["loc"][0] & 0x7F], timer=c["tmr"][0],
@@ -184,8 +282,11 @@ def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
     )
     s.alien.dest_in_duct = bool(tgt & 0x80)
     s.alien.hunting = bool(c["hunt"][0])
-    s.alien.aggression = c["aggr"][0]
+    s.alien.aggression = 0
     s.alien.damage = c["hp"][0]
+    s.alien.met_crew = bool(c["a3"][0])            # $64A3
+    s.alien.attack_sequence = bool(c["s6562"][0])  # $6562
+    s.alien.corrode_pending = bool(c["s6563"][0])  # $6563
     s.jones_room_id = slug[c["jones"][0]]
     for g in sim.ship.grilles:
         g.is_open = c["grille"][slug.index(g.room_id)] == 0
@@ -272,11 +373,51 @@ def alien_stats(traces: list[dict[str, Any]], timer_bias: int = 0) -> dict[str, 
     }
 
 
-def compare(runs: int = 20, passes: int = PASSES) -> dict[str, Any]:
-    cells = read_cells(machine(0))
+#: The per-run metrics the gate compares: name -> how to read it from
+#: `alien_stats` of a single trace.
+GATE_METRICS: dict[str, Any] = {
+    "room_changes_per_1000": lambda s: s["room_changes_per_1000"],
+    "wounds_per_1000": lambda s: s["wounds_per_1000"],
+    "jones_moves_per_1000": lambda s: s["jones_moves_per_1000"],
+    "time_surf": lambda s: s["time"].get("surf", 0.0),
+    "time_surf+crew": lambda s: s["time"].get("surf+crew", 0.0),
+    "time_duct": lambda s: s["time"].get("duct", 0.0),
+    "time_duct+crew": lambda s: s["time"].get("duct+crew", 0.0),
+}
+
+
+def _mean_se(xs: list[float]) -> tuple[float, float]:
+    n = len(xs)
+    m = sum(xs) / n
+    var = sum((x - m) ** 2 for x in xs) / (n - 1) if n > 1 else 0.0
+    return m, (var / n) ** 0.5
+
+
+def gate(orig: list[dict[str, Any]], rem: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per metric: each side's mean and standard error over its runs, and
+    `ok` when the two means differ by at most 2 standard errors of the
+    difference (`2 * sqrt(se_o^2 + se_r^2)`). The runs are distributions,
+    not matched pairs: remake seed s and original run k share no RNG."""
+    po = [alien_stats([t]) for t in orig]
+    pr = [alien_stats([t]) for t in rem]
+    out: dict[str, Any] = {}
+    for name, get in GATE_METRICS.items():
+        mo, so = _mean_se([get(s) for s in po])
+        mr, sr = _mean_se([get(s) for s in pr])
+        tol = 2 * (so ** 2 + sr ** 2) ** 0.5
+        out[name] = {"original": round(mo, 4), "orig_se": round(so, 4),
+                     "remake": round(mr, 4), "remake_se": round(sr, 4),
+                     "ok": abs(mo - mr) <= tol}
+    return out
+
+
+def compare(runs: int = 16, passes: int = PASSES) -> dict[str, Any]:
+    cells = head_cells(0)
     orig = [trace_original(k, passes) for k in range(runs)]
     rem = [trace_remake(seed, passes, cells) for seed in range(runs)]
-    return {"original": alien_stats(orig), "remake": alien_stats(rem)}
+    return {"original": alien_stats(orig), "remake": alien_stats(rem),
+            "gate": gate(orig, rem), "runs": runs, "passes": passes,
+            "oracle": oracle_rev()}
 
 
 def _main(argv: list[str]) -> int:
@@ -293,7 +434,9 @@ def _main(argv: list[str]) -> int:
         print(f"k={t['k']}: {len(t['passes'])} passes, {len(t['rolls'])} rng calls")
         return 0
     if cmd == "compare":
-        out = compare(opt("--runs", 20), opt("--passes", PASSES))
+        out = compare(opt("--runs", 16), opt("--passes", PASSES))
+        if "--json" in argv:
+            Path(argv[argv.index("--json") + 1]).write_text(json.dumps(out, indent=1))
         for side in ("original", "remake"):
             s = out[side]
             print(f"\n== {side}: {s['passes']} passes | room changes "
@@ -303,6 +446,10 @@ def _main(argv: list[str]) -> int:
             for c, r in s["reloads"].items():
                 print(f"   reloads {c:10s}", r)
             print("   kinds   ", s["kinds"])
+        print(f"\n== gate ({out['runs']} runs x {out['passes']} passes, oracle {out['oracle']})")
+        for name, g in out["gate"].items():
+            print(f"   {'ok ' if g['ok'] else 'OUT'} {name:24s} original {g['original']:.4f}"
+                  f" +-{g['orig_se']:.4f}   remake {g['remake']:.4f} +-{g['remake_se']:.4f}")
         return 0
     print(__doc__)
     return 2
