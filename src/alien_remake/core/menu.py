@@ -920,6 +920,9 @@ class MenuController:
         # simulation keeps its own copy of the selection.
         self._selected_crew = crew_id
         self.sim.state.selected_crew_id = crew_id
+        if crew_id is not None:
+            # [C $777E] selecting a character runs `init_char_turn` (DISC-338).
+            self.sim.char_turn_started(crew_id)
 
     def entries(self) -> list[MenuEntry]:
         """The current panel's full entry list (headers + selectables)."""

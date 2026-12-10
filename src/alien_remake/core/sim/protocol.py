@@ -44,7 +44,6 @@ class SimulationState:
     _due: set[str]
     #: Crew whose death has already applied the ship-wide composure hit, so
     #: `$47DC`/`$5A0D` fire once per death rather than once per tick (D-059).
-    _mourned_dead: set[str]
     _jones_timer: int
     #: Added rule for a missed grab (DISC-262).
     jones_catch: "JonesCatch"

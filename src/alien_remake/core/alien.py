@@ -990,6 +990,8 @@ def alien_encounter(state: GameState, alien: Alien, rng: random.Random) -> bool:
     # [C $8CD9-$8CF3] D-090: the siren + five-sprite animation, gated at
     # presentation time by `sound.audible`.
     state.sound_cues.append(SoundCue(ATTACK_ALERT, crew_id=victim.id))
+    if not victim.alive:
+        state.just_collapsed.add(victim.id)                 # $4219 STA $64A9,X
     if not victim.alive and state.selected_crew_id == victim.id:
         # DISC-331: on the pass the Alien drops the selected character the
         # original clears `$64FB` (`$83FD`) and redraws the panel.

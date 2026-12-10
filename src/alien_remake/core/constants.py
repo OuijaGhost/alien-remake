@@ -561,7 +561,8 @@ FEAR_BUMP_ALIEN_SAME_ROOM = 1   # (legacy name; unused since D-059)
 # when they're all in a room at once", per the user's play + the decode).
 # D-031: the real routine also skips anyone whose fear is currently exactly 0
 # (`LDA $7D55,X / BEQ skip` before the `INC`) -- crowding only amplifies
-# existing unease, applied in `sim.py`'s `_apply_fear_stressors`.
+# existing unease. DISC-335: `raise_crowd_fear` runs only in the hunt roll
+# (`Simulation._hunt_roll`); these two constants no longer drive anything.
 CROWD_THRESHOLD = 3
 FEAR_BUMP_CROWDED = 1
 # A crew member whose destination room already holds this many others **waits**

@@ -198,13 +198,6 @@ class Simulation(OrderMixin, SpecialsMixin):
         # Per-tick record of what happened to each processed order (for the
         # Command Monitor UI and tests). Reset every advance().
         self.last_outcomes: list[tuple[Order, OrderOutcome]] = []
-        # D-059: crew whose death has already applied the ship-wide composure
-        # hit (`$47DC`/`$5A0D` fire once per death, not per tick). Seeded with
-        # anyone already dead at construction (the opening death is a scenario
-        # premise, not an event the survivors witness).
-        self._mourned_dead: set[str] = {
-            c.id for c in self.state.crew.values() if not c.alive
-        }
 
     def _apply_full_opening(self, death_variant: DeathVariant) -> None:
         """The randomised FULL opening (GAME_SPEC §9)."""
@@ -664,6 +657,8 @@ class Simulation(OrderMixin, SpecialsMixin):
             if crew.room_id != android.room_id:
                 continue                                       # $5329
             crew.wound()                    # $5345 -> alien_wound_crew ($5354)
+            if not crew.alive:
+                self.state.just_collapsed.add(crew.id)         # $53A4 STA $64A9,X
             # **NOTE — this path does NOT touch `$64CC`.** The only writer is
             # `$52D7`, on the *reveal* path, and it stores `$7214` — the
             # acting slot, i.e. the android itself (D-126).
@@ -823,33 +818,31 @@ class Simulation(OrderMixin, SpecialsMixin):
         """
         return crew.id in self._due
 
-    def _apply_fear_stressors(self) -> None:
-        """The death stressor (DISASSEMBLY §8.9, D-059).
+    def char_turn_started(self, crew_id: str) -> None:
+        """`init_char_turn ($4784)`'s mourning half - **DISC-338.**
 
-        Crowding used to be raised here every Alien turn as
-        ``raise_crowd_fear $4CE8``; DISC-335 found that routine is reached only
-        from the hunt roll's success branch (`_hunt_roll`), so it lives there.
-        Fear is clamped to 0..``FEAR_MAX`` by ``CrewMember.bump_fear``.
+        It runs on a character's own resolved turn (`$72CC`) and on selecting
+        a character (`$777E`, `$8DED`). On the surface (`$47B3-$47EE`) every
+        flagged body (`$64A9,X`) in the same room, also on the surface, costs
+        every slot 1-7 one composure (`$47DC DEC $7D55,X`, floored at 0, dead
+        slots too) and has its flag cleared (`$47D4`); the scan goes on
+        (`$47EE JMP $4827`). In the ducts (`reset_kill_and_fear $59E4`) only
+        the first flagged body in the same duct counts (`$5A1F RTS`).
         """
-        # **DISC-335:** crowding no longer raises anything here.
-        # `raise_crowd_fear ($4CE8)` is reached only from the hunt roll's
-        # success branch (`$4CC3`), when a crew attack provokes the Alien -
-        # see `_hunt_roll`. It was running as a crowding bonus every turn.
-        # **DIRECTION CORRECTED (D-059).** The old rule raised the value by
-        # +1 per tick for every crew member sharing a room with a corpse. The
-        # value is **composure** (high = calm), and the ROM's death stressor
-        # is `$47DC`/`$5A0D`: a one-shot `DEC $7D55,X` looped over **every**
-        # crew slot (1..7), floored at 0, fired when a crew member's
-        # "just died" flag `$64A9,X` is set — ship-wide, not room-local, and
-        # once per death rather than per tick.
-        newly_dead = {
-            c.id for c in self.state.crew.values() if not c.alive
-        } - self._mourned_dead
-        if newly_dead:
-            self._mourned_dead |= newly_dead
-            for c in self.state.crew.values():
-                if c.alive:
-                    c.bump_fear(constants.COMPOSURE_HIT_CREW_DEATH)
+        actor = self.state.crew.get(crew_id)
+        if actor is None or actor.room_id is None:
+            return
+        bodies = [
+            c for c in self.state.crew.values()
+            if c.id in self.state.just_collapsed and c is not actor
+            and c.room_id == actor.room_id and c.in_duct == actor.in_duct
+        ]
+        if actor.in_duct:
+            bodies = bodies[:1]
+        for body in bodies:
+            self.state.just_collapsed.discard(body.id)           # $47D4 / $5A05
+            for c in self.state.crew.values():                   # $47DA-$47E9
+                c.fear = max(0, c.fear + constants.COMPOSURE_HIT_CREW_DEATH)
 
     def _advance_jones(self) -> None:
         """Jones ambles between rooms — **[C $88AB / $8971] D-153/D-156.**
@@ -975,11 +968,13 @@ class Simulation(OrderMixin, SpecialsMixin):
             restore_stowed_char(self.state, self.state.alien)
 
 
-        # 3.5) PCS fear stressors from crowding / corpses (D-011). Run after the
-        #      Alien may have killed someone, so a fresh corpse frightens at once.
-        # [C $4CC3] `raise_crowd_fear` runs once per ALIEN turn, not per tick.
-        if self.state.phase is GamePhase.RUNNING and alien_acted:
-            self._apply_fear_stressors()
+        # 3.5) **[C $72CC] DISC-338** - each character whose countdown ran out
+        #      starts a turn (`init_char_turn`): a witness beside a fresh body
+        #      mourns now. (DISC-335 moved crowding to `_hunt_roll`.)
+        if self.state.phase is GamePhase.RUNNING:
+            for crew in self.state.crew.values():
+                if crew.id in self._due and crew.alive:
+                    self.char_turn_started(crew.id)
 
         # 3.6) Panic-wander (FV-2.11 / D-043, `char_wander $5203`): crew sharing
         #      a room with the surfaced Alien bolt instead of obeying. After the

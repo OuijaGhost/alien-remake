@@ -509,14 +509,14 @@ def test_turn_based_updated_is_winnable_at_its_own_ap_budget() -> None:
     actions a turn" at all. Pinned the same way DEC-044's own test is,
     rather than re-running the full sweep here.
     """
-    # **Seed 4 -> 11 (DISC-330), 11 -> 6 (DISC-335).** Each Alien fix reroutes
-    # every seeded game; after DISC-335 the re-sweep at ap=5 finds 2 of 16
-    # won (seeds 6, 15; was 3).
+    # **Seed 4 -> 11 (DISC-330), 11 -> 6 (DISC-335), 6 -> 15 (DISC-338).**
+    # Each fix reroutes every seeded game; after DISC-338 the re-sweep at
+    # ap=5 finds 3 of 16 won (seeds 4, 11, 15).
     outcome, damage, turns = winnability_sweep.play_turns(
-        6, K.UPDATED_TURN_ACTIONS_PER_TURN, weapon_breach_gates=True,
+        15, K.UPDATED_TURN_ACTIONS_PER_TURN, weapon_breach_gates=True,
     )
     assert outcome == "won", (
-        f"seed 6 at ap={K.UPDATED_TURN_ACTIONS_PER_TURN} is a known-winnable "
+        f"seed 15 at ap={K.UPDATED_TURN_ACTIONS_PER_TURN} is a known-winnable "
         f"turn-based UPDATED game (alien damage "
         f"{damage}/{K.UPDATED_ALIEN_DAMAGE_TO_KILL}, {turns} turns) - if "
         "this regresses, the AP-exemption for a gate-forced retreat or "

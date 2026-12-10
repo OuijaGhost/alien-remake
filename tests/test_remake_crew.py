@@ -350,29 +350,28 @@ def test_crowding_does_not_spook_a_calm_crew_member() -> None:
     assert all(sim.state.crew[c].fear == 0 for c in "abc")
 
 
-def test_a_crew_death_lowers_everyones_composure_once() -> None:
-    """D-059 [C $47DC/$5A0D]: a death fires a one-shot `DEC $7D55,X` looped
-    over **every** crew slot — ship-wide, not room-local, and once per death
-    rather than per tick. (The old test asserted a per-tick +1 for sharing a
-    room with a corpse, which had the direction *and* the scope wrong.)"""
+def test_a_crew_death_is_mourned_when_a_witness_turn_starts() -> None:
+    """**[C $47B3-$47EE] DISC-338** (replaces D-059's ship-wide reading). The
+    kill only sets `$64A9,X`; the `DEC $7D55,X` over every slot 1-7 (floored
+    at 0, dead slots too) waits until a character's turn starts in the same
+    room and duct state as the body, and fires once per body."""
     ship = _line_ship()
     crew = {
         "a": CrewMember("a", "A", Role.CAPTAIN, "A", fear=5),
         "b": CrewMember("b", "B", Role.CAPTAIN, "D", fear=5),   # far away
         "doomed": CrewMember("doomed", "D", Role.CAPTAIN, "A", fear=5),
     }
-    sim = Simulation(
-        state=GameState(crew=crew, alien=Alien(room_id=None)), ship=ship
-    )
+    sim = Simulation(state=GameState(crew=crew, alien=Alien(room_id=None)), ship=ship)
+    crew["doomed"].alive = False
+    sim.state.just_collapsed.add("doomed")       # $4219
     sim.advance()
-    before = (crew["a"].fear, crew["b"].fear)
-    crew["doomed"].alive = False          # someone dies
-    sim.advance()
-    assert crew["a"].fear == before[0] - 1
-    assert crew["b"].fear == before[1] - 1, "the hit is ship-wide, not room-local"
-    steady = (crew["a"].fear, crew["b"].fear)
-    sim.advance()
-    assert (crew["a"].fear, crew["b"].fear) == steady, "must fire once, not per tick"
+    assert (crew["a"].fear, crew["b"].fear) == (5, 5), "nobody's turn yet"
+    sim.char_turn_started("b")                   # b is elsewhere: no witness
+    assert (crew["a"].fear, crew["b"].fear) == (5, 5)
+    sim.char_turn_started("a")                   # a's turn starts beside the body
+    assert (crew["a"].fear, crew["b"].fear, crew["doomed"].fear) == (4, 4, 4)
+    sim.char_turn_started("a")
+    assert crew["a"].fear == 4, "the flag is consumed: once per body"
 
 
 def _retired_test_corpse_in_the_room_raises_fear() -> None:

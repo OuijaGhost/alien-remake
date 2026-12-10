@@ -112,6 +112,11 @@ class GameState:
     #: (`$8CE1 CPY $64FB`, `$8D29 LDY $64FB`: DISC-333). The control panel
     #: (`core.menu.Menu.selected_crew`) writes it; None = nobody selected.
     selected_crew_id: str | None = None
+    #: **[C $64A9,X] the "just collapsed" flags (DISC-338).** Set when a wound
+    #: leaves a crew member below 2 health (`$421B` the Alien, `$53A4` the
+    #: android, `$4A0C`/`$4A39` the explosion); consumed when a witness's turn
+    #: starts beside the body (`$47D4`, `$5A05`).
+    just_collapsed: set[str] = field(default_factory=set)
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the

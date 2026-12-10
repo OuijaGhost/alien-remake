@@ -361,6 +361,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-335](#disc-335-the-hunt-latch-is-set-only-by-a-crew-hit-and-it-holds-until-a-hunting-move) | 2026-12-08 | the hunt latch is set only by a crew hit, and it holds until a hunting move |
 | [DISC-336](#disc-336-the-alien-corrodes-the-room-it-lingers-in-in-the-same-pass-the-rate-is-the-rom-s-1-0) | 2026-12-08 | the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0 |
 | [DISC-337](#disc-337-jones-moves-before-the-alien-in-each-pass) | 2026-12-08 | Jones moves before the Alien in each pass |
+| [DISC-338](#disc-338-a-death-is-mourned-when-a-witness-s-turn-starts-beside-the-body) | 2026-12-08 | a death is mourned when a witness's turn starts beside the body |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16677,3 +16678,37 @@ pass reproduce room, candidate and countdown on 63 984 of 63 984 passes; with
 the room after the Alien's step, 24 differ
 (`Archive/oracle-probes/jones-rng-timing/jones_replay.py`,
 `out/oracle/A10/jones_replay.txt`).
+
+## DISC-338 - a death is mourned when a witness's turn starts beside the body
+
+**Found:** 2026-12-08 by the oracle investigation
+(`witnessed-death-composure-deferred`, `mourning-is-witness-turn-gated`);
+fixed 2026-12-09. Supersedes D-059's ship-wide, at-once reading.
+
+**What the original does.** A wound that leaves a crew member below 2 health
+only sets the flag `$64A9,X` (`$4219`/`$421B` the Alien, `$53A4` the android,
+`$4A0C`/`$4A39` the explosion). The composure hit runs inside
+`init_char_turn $4784`, which runs on a character's own resolved turn
+(`$72CC`) and on selecting a character (`$777E`, `$8DED`): on the surface
+(`$47B3-$47EE`) every flagged body in the actor's room, also on the surface,
+clears its flag (`$47D4`) and costs every slot 1-7 one composure (`$47DC DEC
+$7D55,X`, floored at 0, dead slots included) - the scan carries on
+(`$47EE JMP $4827`), so two bodies cost two; in the ducts
+(`reset_kill_and_fear $59E4`) only the first flagged body in the same duct
+counts (`$5A1F RTS`). Measured: in idle play (k0-2) three crew collapse per
+run and `$47DC`/`$5A0D` never run; with an android turn, everyone lost 1 only
+at the android's next turn, 50 passes after the collapse.
+
+**What the remake did.** On the next Alien turn after any death it docked
+every living crew member, wherever they were (137 bystander -1s in the idle
+runs where the original had none).
+
+**Action:** `GameState.just_collapsed` (`$64A9`), set at the Alien's and the
+android's kills; `Simulation.char_turn_started` is `init_char_turn`'s mourning
+half, called for each character whose countdown ran out and when the panel
+selects a character. Not modelled yet: the explosion writers (`$4A0C`,
+`$4A39`, box I5).
+
+**Measured:** full suite passes; winnability re-swept (ORIGINAL 12/16, UPDATED
+gated 1 -> 3, turn-based 2 -> 3; the turn-based pin moved to seed 15). Idle
+gate unchanged (idle crew take no turns, so neither side mourns).
