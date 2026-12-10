@@ -382,6 +382,12 @@ class SpecialsMixin(SimulationState):
         alive crew than fit, they can't all board and the launch stays refused —
         matching the user's "escape pod max occupancy" observation.)
         """
+        # **[C $5B95] DISC-350:** `LDA $7935 / CMP #$22 / BEQ $5BA3` comes first:
+        # with the Alien's location NARCISSUS (surface or duct), MOTHER refuses.
+        alien = self.state.alien
+        if alien is not None and alien.room_id == gamedata_snapshot.ROOM_SLUGS[0x22]:
+            self._post_notice(constants.NOTICE_MOTHER_REFUSES)   # $5B80
+            return False
         evac = self.ship.evac_rooms()
         survivors = [c for c in self.state.crew.values() if c.alive]
         if not evac or not survivors:

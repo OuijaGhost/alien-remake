@@ -373,6 +373,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-347](#disc-347-after-the-revealed-android-strikes-the-attack-row-aims-at-it) | 2026-12-10 | after the revealed android strikes, the ATTACK row aims at it |
 | [DISC-348](#disc-348-a-quiet-tracker-leaves-a-reading-crew-standing-there-start-a-turn-with-1-composure) | 2026-12-10 | a quiet tracker leaves a reading; crew standing there start a turn with +1 composure |
 | [DISC-349](#disc-349-venting-the-alien-is-not-a-win-it-comes-back-a-survived-vent-leaves-it-in-the-lock-the-vent-runs-on-6517-passes) | 2026-12-08 | venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes |
+| [DISC-350](#disc-350-mother-refuses-launch-while-the-alien-is-in-the-narcissus) | 2026-12-08 | MOTHER refuses launch while the Alien is in the NARCISSUS |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17105,3 +17106,13 @@ the Alien's position. `test_the_airlock_route_can_actually_be_flown` is an
 expected failure citing this entry. Open: `orders.py` still calls a weapon
 kill in an open airlock `ALIEN_AIRLOCKED` - unverified; the walk from `$BD`
 when the target is unusual is not traced.
+
+## DISC-350 - MOTHER refuses launch while the Alien is in the NARCISSUS
+
+**Found:** 2026-12-08 by the oracle investigation (`launch-refused-with-alien-aboard`); fixed 2026-12-10.
+
+`$5B95` (the launch validator, special option 5 via `$5885`) opens with `LDA
+$7935 / CMP #$22 / BEQ $5BA3`: with the Alien's location NARCISSUS - surface
+or duct, `$6501` is not read - it prints MOTHER REFUSES LAUNCH (`$5B80`)
+before any crew check. Measured by the verifier: the Alien in SHUTTLEBAY does
+not block. **Action:** `_launch_narcissus` tests it first. Suite passes.
