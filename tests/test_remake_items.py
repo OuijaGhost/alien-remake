@@ -681,3 +681,40 @@ def test_picking_up_a_weapon_steadies_you_and_dropping_it_does_not() -> None:
         held = crew.fear
         sim._apply_order(Order(crew.id, OrderType.LEAVE_ITEM))
         assert held - crew.fear == expected, f"{type_id} on drop"
+
+
+def test_the_harpoon_kills_its_firer_and_the_room_but_not_the_slot_matching_the_room() -> None:
+    """**[C $4A02-$4A85] DISC-346.** A harpoon shot that does not kill the
+    Alien kills its firer and the crew in the room and destroys their items
+    and the room's loose ones - except that `$4A23 CPX $457F` compares the
+    slot with the ROOM NUMBER: in COMMDCENTR (room 6) slot 6, PARKER, lives."""
+    import random
+
+    from alien_remake.core.items import ItemInstance
+    from alien_remake.core.orders import Order, OrderType
+    from alien_remake.core.sim import Simulation
+
+    sim = Simulation(rng=random.Random(0))
+    room = "commdcentr"
+    for c in sim.state.crew.values():
+        c.room_id, c.in_duct = "mess", False
+    for cid in ("ripley", "kane", "parker"):
+        sim.state.crew[cid].room_id = room
+        sim.state.crew[cid].health = 5
+    ripley = sim.state.crew["ripley"]
+    for iid in list(ripley.carried):
+        sim.state.items.pop(iid, None)
+    ripley.carried.clear()
+    sim.state.items["harpn_test"] = ItemInstance("harpn_test", "harpn_gun", None, "ripley")
+    ripley.carried.append("harpn_test")
+    sim.state.items["loose"] = ItemInstance("loose", "spanner", room, None)
+    assert sim.state.alien is not None
+    sim.state.alien.room_id, sim.state.alien.in_duct = room, False
+    sim.state.alien.damage = 0
+    ripley.step_timer = 0
+    sim._apply_order(Order("ripley", OrderType.ATTACK))
+    assert sim.state.alien.damage == 5 and sim.state.alien.alive
+    assert not ripley.alive and not sim.state.crew["kane"].alive
+    assert sim.state.crew["parker"].alive, "slot 6 in room 6 is skipped ($4A23)"
+    assert "harpn_test" not in sim.state.items and "loose" not in sim.state.items
+    assert {"ripley", "kane"} <= sim.state.just_collapsed

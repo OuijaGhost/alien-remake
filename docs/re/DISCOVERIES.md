@@ -369,6 +369,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-343](#disc-343-given-the-original-s-own-rolls-the-remake-now-plays-the-idle-game-pass-for-pass-what-is-left-is-the-rng) | 2026-12-10 | given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG |
 | [DISC-344](#disc-344-attack-is-carried-out-when-its-countdown-runs-out-only-the-harpoon-and-a-surface-laser-damage-the-room-the-laser-wounds-2-and-spends-a-charge) | 2026-12-08 | ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge |
 | [DISC-345](#disc-345-every-panel-row-but-quit-cancels-get-and-leave-take-no-time-the-second-item-goes-to-the-spare-hand-the-in-hand-row-does-nothing) | 2026-12-08 | every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing |
+| [DISC-346](#disc-346-the-harpoon-kills-its-firer-and-the-room-and-destroys-their-items) | 2026-12-08 | the harpoon kills its firer and the room, and destroys their items |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16986,3 +16987,32 @@ attack, a tracker scan or a fire fight - none of which row 9 does).
 `OrderType.HOLD` (the in-hand row); GET/LEAVE follow the two-slot rules; the
 swap applies +new/-old composure. Filed as `[?]` (PV-42): the `$8478-$848B`
 net/cat-box swap special.
+
+## DISC-346 - the harpoon kills its firer and the room, and destroys their items
+
+**Found:** 2026-12-08 by the oracle investigation
+(`harpoon-kills-room-and-destroys-items`, `harpoon-kills-room-crew`); fixed
+2026-12-10.
+
+**What the original does.** `$49F2-$49F8` adds 5 to the Alien's wounds; if
+that reaches 50 (`$49FB CMP #$32`) the game ends. Otherwise: the firer's
+health goes to 0, `$64A9` is set and `relocate_object_b $4B6F` destroys what
+they hold (`$4A02-$4A10`). On the surface (`$4A13 LDA $6501,Y / BNE`), every
+slot 1-7 standing at the room's `$7935` - whatever its duct flag - goes to
+health 0 and loses its items, the flag set only for those it took from 2 or
+more (`$4A21-$4A4E`). `$4A23 CPX $457F` compares the slot index with the room
+number, so in rooms 1-7 the slot whose number is the room's survives
+(measured by the verifier's `v04_cpx_room_quirk.py`). Every item lying in the
+room is destroyed (`$4A73-$4A85`); from a duct, the items in the duct cell
+(`$4A53-$4A6E`). Then the room gate / +15 (`$4A87-$4A9C`, surface only),
+`$64A3` and `$64FB` cleared and `JMP reset_alien_turn`. No hunt roll.
+
+**What the remake did.** It added the 5 wounds and +15 to the room and
+nothing else: the harpoon was a free, reusable heavy weapon.
+
+**Action:** `OrderMixin._harpoon_backblast`. Not modelled (`[?]`, PV-43): the
+duct-fired case beyond the firer (no crew sweep there in the listing; the
+remake has no duct item locations).
+
+**Measured:** suite passes; new test pins the room-6 quirk. Winnability
+unchanged in kind (see `out/infra/winnability_after_disc346.txt`).

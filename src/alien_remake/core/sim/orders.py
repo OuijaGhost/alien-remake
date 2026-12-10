@@ -653,6 +653,8 @@ class OrderMixin(SimulationState):
                 self._hull_breach()
             else:
                 add_room_damage(self.state, room_id, amount)
+        if item_type_id == "harpn_gun" and not result.killed:
+            self._harpoon_backblast(crew, room_id)
         # **[C $4987/$49E8 -> $4C3F] DISC-335 - the hunt roll.** A hit the
         # Alien survives (anything but the harpoon) or an extinguisher use
         # jumps to `$4C3F`, the only place the hunt latch is ever set.
@@ -673,6 +675,54 @@ class OrderMixin(SimulationState):
             )
             self.state.phase = GamePhase.WON
         return OrderOutcome.COMPLETED
+    def _harpoon_backblast(self, crew: CrewMember, room_id: str) -> None:
+        """The harpoon kills its firer and the room - **[C $4A02-$4AAA] DISC-346.**
+
+        Only when the shot does not kill the Alien (`$49FB CMP #$32 / BCC`):
+
+        * the firer: health 0, `$64A9` set, and `relocate_object_b $4B6F`
+          destroys what they hold (`$4A02-$4A10`);
+        * on the surface (`$4A13 LDA $6501,Y / BNE`), every slot 1-7 standing
+          at the room's `$7935` - any duct flag - gets health 0 and loses its
+          items, the flag set only for those it took from 2 or more
+          (`$4A21-$4A4E`). **ROM quirk `$4A23 CPX $457F`:** the slot index is
+          compared with the room number, so in rooms 1-7 the slot whose number
+          equals the room's survives;
+        * every item lying in the room is destroyed (`$4A73-$4A85`; from a duct
+          the items in the duct cell, `$4A53-$4A6E`, which the remake has no
+          place for);
+        * `$64A3` and `$64FB` are cleared (`$4AA4`, `$4AA7`) and the pass ends
+          through `reset_alien_turn` (DISC-331).
+        No hunt roll follows. [?] PV-43: who else dies when it is fired from a
+        duct (`$4A53` skips the crew sweep; the oracle has not run it).
+        """
+        def wipe(c: CrewMember, flag: bool) -> None:
+            if flag:
+                self.state.just_collapsed.add(c.id)                # $64A9
+            c.health = 0
+            c.alive = False
+            for iid in list(c.carried):                            # $4B6F
+                self.state.items.pop(iid, None)
+            c.carried.clear()
+
+        wipe(crew, True)                                           # $4A02-$4A10
+        if not crew.in_duct:
+            slugs = gamedata_snapshot.ROOM_SLUGS
+            room_no = slugs.index(room_id) if room_id in slugs else -1
+            for other in self.state.crew.values():                 # $4A21-$4A4E
+                if other is crew or other.room_id != room_id:
+                    continue
+                if self._slot_of(other) == room_no:
+                    continue                                       # $4A23 quirk
+                wipe(other, other.health >= constants.CREW_INCAPACITATED_BELOW)
+            for iid in [i.id for i in self.state.items.values()    # $4A73-$4A85
+                        if i.holder is None and i.room_id == room_id]:
+                del self.state.items[iid]
+        alien = self.state.alien
+        if alien is not None:
+            alien.met_crew = False                                 # $4AA4
+        self.state.selected_crew_id = None                         # $4AA7
+
     def _hunt_roll(self) -> None:
         """`$4C3F-$4CC6` - does the wounded Alien turn on its attackers?
 
