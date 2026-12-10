@@ -573,3 +573,29 @@ def test_the_revealed_android_rearms_50_after_a_hit_and_2_on_reveal() -> None:
     sim._apply_android_attack()
     assert victim.health == 5
     assert android.step_timer == constants.ANDROID_ATTACK_TICKS
+
+
+def test_after_the_android_strikes_the_attack_row_aims_at_it() -> None:
+    """**[C $53E6-$541F, $5439] DISC-347.** Once the revealed android has
+    wounded someone (`$64CD`), the ATTACK row targets the android: a flat 45
+    passes, then one wound if the attacker still shares its room."""
+    from alien_remake.core.menu import crew_entries
+    from alien_remake.core.orders import OrderType
+
+    sim, android = _with_alien(seed=9)
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "computer"
+    sim.state.android_revealed = True
+    sim.state.android_struck = True
+    fighter = next(c for c in sim.state.crew.values()
+                   if c.alive and c.id != android.id)
+    fighter.room_id, fighter.in_duct, fighter.step_timer = android.room_id, False, 0
+    fighter.health, fighter.fear = 6, 5
+    entry = next(e for e in crew_entries(sim, fighter.id) if e.label == "Attack")
+    assert entry.order is not None and entry.order.type is OrderType.ATTACK_ANDROID
+    sim.queue_order(entry.order)
+    assert fighter.step_timer == constants.ATTACK_ANDROID_TICKS
+    fighter.step_timer = 0
+    before = android.health
+    sim._apply_order(entry.order)
+    assert android.health == before - 1

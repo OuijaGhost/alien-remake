@@ -117,6 +117,10 @@ class GameState:
     #: android, `$4A0C`/`$4A39` the explosion); consumed when a witness's turn
     #: starts beside the body (`$47D4`, `$5A05`).
     just_collapsed: set[str] = field(default_factory=set)
+    #: **[C $64CD] the revealed android has just struck (DISC-347).** Set by
+    #: its wound (`$5345`), cleared at the start of its next turn (`$52F1`).
+    #: While set, the ATTACK row aims at the android (`$844C`, `$53E6`).
+    android_struck: bool = False
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the

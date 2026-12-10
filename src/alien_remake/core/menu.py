@@ -626,13 +626,27 @@ def _special_entries(sim: Simulation, crew_id: str) -> list[MenuEntry]:
     # `crew_with_alien(state) == crew_id`, computed above; see that call for the
     # three tests the ROM's scan applies.
     # Derivation: DISCOVERIES DISC-246, D-132, D-169.
-    if attacking_here:
+    # **[C $53E6-$541B, $844C] DISC-347 - ATTACK on the android.** While
+    # `$64CD` is set (the revealed android has just struck), an idle selected
+    # crew member in the android's room gets the ATTACK row - aimed at the
+    # android (`$8451 JMP $541F`) - provided the Alien is not in the ducts
+    # (`$5414 LDA $6501`).
+    android = sim.state.crew.get(sim.state.android_id or "")
+    crew_here = sim.state.crew.get(crew_id)
+    alien_ok = sim.state.alien is None or not sim.state.alien.in_duct
+    attack_android = bool(
+        sim.state.android_struck and android is not None and crew_here is not None
+        and crew_here.step_timer == 0 and android.room_id == crew_here.room_id
+        and alien_ok
+    )
+    if attacking_here or attack_android:
         out.append(
             MenuEntry(
                 "Attack",
                 MenuCategory.SPECIAL,
                 selectable=True,
-                order=Order(crew_id, OrderType.ATTACK),
+                order=Order(crew_id, OrderType.ATTACK_ANDROID
+                            if sim.state.android_struck else OrderType.ATTACK),
             )
         )
     # Airlock blow/seal — **CORRECTED (D-037, 2026-07-24 de-invention audit),

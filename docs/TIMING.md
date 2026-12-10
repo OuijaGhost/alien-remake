@@ -25,6 +25,7 @@ A counter the ROM decrements once per main-loop pass. The number means *N passes
 | `ALIEN_NET_ENTANGLE_TICKS` | 80 | 10.1 s | how long the net holds it | a counter reload |
 | `ALIEN_ENCOUNTER_HOLD_TICKS` | 40 | 5.1 s | the pause on meeting the crew | a counter reload |
 | `REFUSED_MOVE_TICKS` | 32 | 4.1 s | the wait before a refused move is tried again | a counter reload |
+| `ATTACK_ANDROID_TICKS` | 45 | 5.7 s | an attack on the android before it lands | a counter reload |
 | `ANDROID_REVEAL_TICKS` | 2 | 0.3 s | the android's first attack after it is found out | a counter reload |
 | `ANDROID_ATTACK_TICKS` | 50 | 6.3 s | the android's turns while it attacks | a counter reload |
 | `ALIEN_SELECTED_MEETING_TICKS` | 20 | 2.5 s | the wait before it attacks the selected character | a counter reload |

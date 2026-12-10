@@ -370,6 +370,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-344](#disc-344-attack-is-carried-out-when-its-countdown-runs-out-only-the-harpoon-and-a-surface-laser-damage-the-room-the-laser-wounds-2-and-spends-a-charge) | 2026-12-08 | ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge |
 | [DISC-345](#disc-345-every-panel-row-but-quit-cancels-get-and-leave-take-no-time-the-second-item-goes-to-the-spare-hand-the-in-hand-row-does-nothing) | 2026-12-08 | every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing |
 | [DISC-346](#disc-346-the-harpoon-kills-its-firer-and-the-room-and-destroys-their-items) | 2026-12-08 | the harpoon kills its firer and the room, and destroys their items |
+| [DISC-347](#disc-347-after-the-revealed-android-strikes-the-attack-row-aims-at-it) | 2026-12-10 | after the revealed android strikes, the ATTACK row aims at it |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17016,3 +17017,33 @@ remake has no duct item locations).
 
 **Measured:** suite passes; new test pins the room-6 quirk. Winnability
 unchanged in kind (see `out/infra/winnability_after_disc346.txt`).
+
+## DISC-347 - after the revealed android strikes, the ATTACK row aims at it
+
+**Found:** 2026-12-10, box I11 (the completeness critic's "ATTACK on the
+revealed android (`$541F`)", never compared).
+
+**What the original does.** The revealed android's wound path sets `$64CD`
+(`$5345 LDA #$01 / STA $64CD`); the start of its next turn clears it (`$52F1`).
+While it is set, `$53E6-$541B` (from `$7E39`) writes "ATTACK" into the SPECIAL
+row for the selected character when that character is idle (`$64EE,Y` = 0),
+the panel is not in a submenu (`$64FC` = 0), it stands in the android's room
+and the Alien is not in the ducts (`$5414 LDA $6501`). Firing row 14 with
+`$64CD` set goes to `$541F` instead of `$48F4`: a flat countdown of `$2D` (45,
+no `compute_action_delay`) and action code 3. At expiry `sub_char_special`
+reaches `$5439`: the attacker must share the android's room (`$544B`), with
+effective composure >= 2 (`$5459`) and health >= 2 (`$5460`), and the android
+takes one wound through `alien_wound_crew $5354`; otherwise the order is
+cleared (`$5450`).
+
+**What the remake did.** Nothing: the crew could never attack the android.
+
+**Action:** `GameState.android_struck` (`$64CD`); `OrderType.ATTACK_ANDROID`
+(flat `ATTACK_ANDROID_TICKS`, resolved at expiry with the `$5439` gates); the
+panel's ATTACK row offers it. Not modelled: `$5354`'s re-arm of the attacker's
+countdown and its selected-victim branch on this path (the remake applies the
+wound and the collapse flag only).
+
+**I11's other leftovers are covered by DISC-344** (laser from a duct, laser at
+0 charges, the spanner); the laser's `$4AF6` gate is a DEC-044 question like
+I13.

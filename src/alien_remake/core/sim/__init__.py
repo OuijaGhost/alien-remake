@@ -639,6 +639,7 @@ class Simulation(OrderMixin, SpecialsMixin):
         # co-location test because the ROM checks it second and both end in
         # `char_wander`, making the order unobservable — but this one also
         # covers encounters happening elsewhere on the ship.
+        self.state.android_struck = False                      # $52F1 STA $64CD
         if self._attack_sequence_active():
             wander()
             return
@@ -665,6 +666,7 @@ class Simulation(OrderMixin, SpecialsMixin):
                 continue                    # $5324 — BASE composure, == 0 only
             if crew.room_id != android.room_id:
                 continue                                       # $5329
+            self.state.android_struck = True                   # $5345 STA $64CD
             crew.wound()                    # $5345 -> alien_wound_crew ($5354)
             if not crew.alive:
                 self.state.just_collapsed.add(crew.id)         # $53A4 STA $64A9,X

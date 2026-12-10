@@ -1179,6 +1179,8 @@ ANDROID_REVEAL_ALIEN_DAMAGE = 6    # $52A7 CMP #$06
 ANDROID_REVEAL_TICKS = 2
 #: [C $53DB LDA #$32] the android's countdown after it wounds someone.
 ANDROID_ATTACK_TICKS = 0x32
+#: [C $5422 LDA #$2D] ATTACK ANDROID's countdown - flat, no action delay.
+ATTACK_ANDROID_TICKS = 0x2D
 ANDROID_REVEAL_MIN_HEALTH = 2      # $52C3 CMP #$02
 
 # **Panic-wander's own entry gate** ([C `resolve_char_move` $5170-$51EC],

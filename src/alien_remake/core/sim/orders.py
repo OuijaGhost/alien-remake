@@ -113,6 +113,9 @@ class OrderMixin(SimulationState):
                               OrderType.SELECT_ITEM, OrderType.HOLD):
                 crew.step_timer = 0
                 return
+            if order.type is OrderType.ATTACK_ANDROID:
+                crew.step_timer = constants.ATTACK_ANDROID_TICKS  # $5422, no delay
+                return
             crew.step_timer = (                                   # $7B69
                 self._action_base_ticks(order, crew)
                 + self._action_delay_for(crew)                    # $7B6E
@@ -334,6 +337,26 @@ class OrderMixin(SimulationState):
                 self._apply_item_composure(crew, new.type_id, +1)
                 if old is not None:
                     self._apply_item_composure(crew, old.type_id, -1)
+            return OrderOutcome.COMPLETED
+
+        if order.type is OrderType.ATTACK_ANDROID:
+            # **[C $5439-$5470] DISC-347.** Carried out at the countdown's end
+            # (action code 3 -> `sub_char_special` -> `$5439`): the attacker
+            # must share the android's room (`$544B`), with effective
+            # composure >= 2 (`$5459`) and health >= 2 (`$5460`); then the
+            # android takes a wound (`alien_wound_crew $5354`). Else the order
+            # is cleared with no effect (`$5450`).
+            if crew.step_timer > 0:
+                return OrderOutcome.IN_TRANSIT
+            android = self.state.crew.get(self.state.android_id or "")
+            if (android is None or not android.alive
+                    or android.room_id != crew.room_id
+                    or self.effective_composure(crew) < 2
+                    or crew.health < constants.CREW_INCAPACITATED_BELOW):
+                return OrderOutcome.BLOCKED
+            android.wound()
+            if not android.alive:
+                self.state.just_collapsed.add(android.id)            # $53A4
             return OrderOutcome.COMPLETED
 
         if order.type is OrderType.HOLD:
@@ -933,6 +956,8 @@ class OrderMixin(SimulationState):
         """
         if order.type is OrderType.REMOVE_GRILL:
             return constants.grille_action_ticks(self._slot_of(crew))
+        if order.type is OrderType.ATTACK_ANDROID:
+            return constants.ATTACK_ANDROID_TICKS                 # $5422, flat
         if order.type in (OrderType.ATTACK, OrderType.USE):
             return constants.ATTACK_ACTION_TICKS
         return constants.MOVE_ACTION_TICKS
