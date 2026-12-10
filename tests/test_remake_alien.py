@@ -1395,10 +1395,12 @@ def test_the_alien_stows_a_victim_and_leaves_it_in_the_ducting() -> None:
     assert state.stowed_crew_id is None
 
 
-def test_a_body_waits_while_someone_else_occupies_that_duct() -> None:
-    """[C $59AE-$59B9] `restore_stowed_char` scans the crew first and returns
-    without depositing if anyone is already in the ducting at the Alien's
-    position — so bodies do not stack up on a living crew member."""
+def test_a_body_is_dropped_even_where_someone_else_lies_in_the_duct() -> None:
+    """**[C $59AE-$59BE] DISC-343** (replaces the old "body waits" reading).
+    The occupancy loop counts X but indexes with Y, which the caller leaves at
+    8 (measured 938 of 955 calls), so it reads `$6509`/`$793D` and never
+    sees the crew: the body goes down even onto someone already there. The
+    original did exactly that in run k6 (KANE dropped onto DALLAS's body)."""
     from alien_remake.core.alien import restore_stowed_char
 
     victim = CrewMember("kane", "Kane", Role.EXECUTIVE_OFFICER, "commdcentr")
@@ -1411,14 +1413,8 @@ def test_a_body_waits_while_someone_else_occupies_that_duct() -> None:
     )
     alien = Alien(room_id="galley", in_duct=True)
     restore_stowed_char(state, alien)
-    assert state.stowed_crew_id == "kane", "should wait, not overwrite"
-    assert victim.room_id is None
-
-    # Once that duct clears, the body goes down.
-    other.in_duct = False
-    restore_stowed_char(state, alien)
     assert state.stowed_crew_id is None and victim.room_id == "galley"
-
+    assert victim.in_duct
 
 def test_launch_needs_the_container_aboard_not_just_a_caught_cat() -> None:
     """**[C $5B1F check_mother_refuses] D-153 — "GO GET JONES" is about the

@@ -366,6 +366,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-340](#disc-340-a-refused-move-waits-32-passes-leaving-the-ducts-steadies-entering-needs-composure-2) | 2026-12-08 | a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2 |
 | [DISC-341](#disc-341-a-broken-crew-member-s-order-gives-way-to-the-composure-gate-and-a-full-room-makes-a-move-wait-32) | 2026-12-08 | a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32 |
 | [DISC-342](#disc-342-effective-composure-is-computed-at-the-start-of-a-turn-and-cached-bodies-in-the-room-count) | 2026-12-08 | effective composure is computed at the start of a turn and cached; bodies in the room count |
+| [DISC-343](#disc-343-given-the-original-s-own-rolls-the-remake-now-plays-the-idle-game-pass-for-pass-what-is-left-is-the-rng) | 2026-12-10 | given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16869,3 +16870,42 @@ every `$64A9` flag (mutant "bodies add nothing": 890 differ). Five tests that
 read `effective_composure` straight after changing composure now start the
 character's turn first. Winnability: ORIGINAL 9/16, UPDATED gated 3/16,
 turn-based 2/16 (seeds 8, 12; the pin moved to 8).
+
+## DISC-343 - given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG
+
+**Found:** 2026-12-10, box A14.
+
+**The replay.** `Archive/oracle-probes/A14/replay.py` hands the remake the
+original's recorded rolls in the original's order (each trace keeps every
+`rng` call: pass, caller, roll, `$A2`) and compares the cells at every main-loop
+head. With DISC-328 to DISC-342 in, 14 of 16 runs matched for all 4000 passes;
+the other two parted on a carried body, which led to the last fix:
+
+**`restore_stowed_char $59A7`.** Called only on `$6517` passes (`$72F1 LDA
+$6517 / BEQ $7308`, then `$7302`), right after `reset_attack_state`. Its
+"is the duct cell occupied" loop (`$59AE-$59BE`) counts X from 1 to 7 but
+indexes with Y (`LDA $6501,Y`, `LDA $7935,Y`); Y is what the caller left -
+measured 8 in 938 of 955 calls (16 runs, `out/oracle/A14/restore_y.json`), so
+it reads `$6509`/`$793D` and never sees the crew. The body is dropped even
+where another lies (run k6: KANE onto DALLAS). The remake checked every crew
+member and ran every pass. **Action:** `restore_stowed_char` has no
+occupancy test and runs in `Simulation.advance` step 3.75, after
+`_reset_attack_state`, on `$6517` passes only.
+
+**Result:** 16 of 16 runs, 4000 passes each, identical to the original
+(`out/oracle/A14/replay.json`).
+
+**What the gate still shows, and why.** Run on its own random numbers the
+remake stays outside the original's spread on duct-under-crew time (0.061 vs
+0.005) and, slightly, surface-alone time. The rules are not the cause - the
+replay settles that. The original's `rng $888F` is `$887E[($A2 + $6519 +
+$651A) & 15]` with a plain 0-15 ramp at `$887E`, `$651A` stepping per call:
+rolls in the same pass share `$A2` and are tied to each other, and `$A2`
+advances 7 or 8 a pass in alternation (8,7 and 7,8 are 70% of step pairs), so
+its advance over the Alien's 40/60/70-pass waits mod 16 is concentrated (top
+residue 0.20 against 0.10 for independent steps). The remake draws independent
+uniform rolls. A ROM-shaped RNG with independently drawn `$A2` steps
+(`Archive/oracle-probes/A14/rom_rng_gate.py`) brings surface-alone time
+inside the spread but not duct-under-crew; matching it would mean modelling
+the pass clock that drives `$A2` as well. That is a design choice for the
+owner (todo.md, box A14).

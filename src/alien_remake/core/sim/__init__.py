@@ -1099,10 +1099,6 @@ class Simulation(OrderMixin, SpecialsMixin):
             # one-pass model), so a timer that did not simply decrease is a turn.
             alien_acted = self.state.alien.timer >= before
 
-        # 2.5) [C $7302 -> $59A7] P2-17: a body the Alien is carrying is
-        #      dropped into the ducting once the Alien is inside it.
-        if self.state.phase is GamePhase.RUNNING and self.state.alien is not None:
-            restore_stowed_char(self.state, self.state.alien)
 
 
         # 3.5) **[C $72CC] DISC-338** - each character whose countdown ran out
@@ -1154,6 +1150,10 @@ class Simulation(OrderMixin, SpecialsMixin):
             and (alien.dispatched or self._due)
         ):
             self._reset_attack_state(alien)
+            # [C $7302 -> $59A7] P2-17: a body the Alien is carrying is dropped
+            # into the ducting once the Alien is inside it - on `$6517` passes
+            # only, right after `reset_attack_state` (DISC-343).
+            restore_stowed_char(self.state, alien)
 
         # 3.8) The movement blip. **[C $8C80]** `reset_attack_state` is called
         #      from the two movement paths (`$72F9`, `$7E5A`) and always plays

@@ -353,7 +353,8 @@ def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
 
 
 def trace_remake(seed: int = 0, passes: int = PASSES,
-                 cells: dict[str, list[int]] | None = None) -> dict[str, Any]:
+                 cells: dict[str, list[int]] | None = None,
+                 rng: Any = None) -> dict[str, Any]:
     """The same per-pass shape as `trace_original`, for the cells the remake
     has an equivalent of (others are absent)."""
     from alien_remake.core import gamedata_snapshot as gd
@@ -361,6 +362,8 @@ def trace_remake(seed: int = 0, passes: int = PASSES,
 
     slug = list(gd.ROOM_SLUGS)
     sim = seed_remake(seed, cells)
+    if rng is not None:                  # e.g. a probe's own RNG model
+        sim.rng = rng
     s = sim.state
     rows: list[dict[str, list[int]]] = []
     for _ in range(passes):

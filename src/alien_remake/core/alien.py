@@ -1030,9 +1030,11 @@ def restore_stowed_char(state: GameState, alien: Alien) -> None:
     victim_id = state.stowed_crew_id
     if victim_id is None or not alien.in_duct or alien.room_id is None:
         return
-    for other in state.crew.values():
-        if other.id != victim_id and other.in_duct and other.room_id == alien.room_id:
-            return                      # `$59B9 BEQ` — occupied, try later
+    # **DISC-343 - the "occupied" test checks one fixed cell, not the crew.**
+    # `$59AE-$59BE` counts X from 1 to 7 but indexes with Y (`LDA $6501,Y`,
+    # `LDA $7935,Y`), and Y is whatever the caller left: measured 8 in 938
+    # of 955 calls (16 runs), i.e. `$6509`/`$793D`, which never blocked. So
+    # a body is dropped even into a duct cell where another crew member lies.
     victim = state.crew.get(victim_id)
     if victim is None:
         state.stowed_crew_id = None
