@@ -518,20 +518,25 @@ class OrderMixin(SimulationState):
         pass — the player's report that it kept tracking after being dropped
         was this recomputation missing.
         """
+        # **DISC-348.** `$8E39` takes the two tracker instances in order
+        # (`$82E9`, `$82EA`); one held in hand (`$8D71`: location `$A0`+slot)
+        # either detects (`select_char_turn`, the alarm) or leaves its
+        # holder's location as a reading (`$8E6E STA $656E`, `$8E84 STA
+        # $656F`; `$8D8F` adds `$80` in a duct).
         armed = False
-        for crew in self.state.crew.values():
-            if not crew.alive:
+        readings: list[tuple[str, bool]] = []
+        for item in self.state.items.values():
+            if item.type_id != "tracker" or item.holder is None:
                 continue
-            item = (
-                self.state.items.get(crew.holding)
-                if crew.holding is not None else None
-            )
-            if item is None or item.type_id != "tracker":
+            crew = self.state.crew.get(item.holder)
+            if crew is None or crew.holding != item.id or crew.room_id is None:
                 continue
             if self._tracker_detects(crew):
                 armed = True
-                break
+            else:
+                readings.append((crew.room_id, crew.in_duct))
         self.state.tracker_alarm = armed
+        self.state.tracker_readings = readings
     def _use_tracker(self, user_id: str | None = None) -> OrderOutcome:
         """An explicit USE of a held tracker — the same scan, on demand.
 

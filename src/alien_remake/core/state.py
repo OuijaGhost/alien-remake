@@ -121,6 +121,12 @@ class GameState:
     #: its wound (`$5345`), cleared at the start of its next turn (`$52F1`).
     #: While set, the ATTACK row aims at the android (`$844C`, `$53E6`).
     android_struck: bool = False
+    #: **[C $656E/$656F] the tracker readings (DISC-348).** For each tracker
+    #: held in hand that reads nothing, its holder's (room, in-duct) -
+    #: written by `check_6562 $8E39` on every `$6517` pass. Crew standing
+    #: there start a turn (`$48BA`), and a surfaced actor in such a room
+    #: gets +1 effective composure (`$4856-$4870`).
+    tracker_readings: list[tuple[str, bool]] = field(default_factory=list)
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the

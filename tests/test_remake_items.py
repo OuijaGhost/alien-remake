@@ -522,6 +522,7 @@ def test_the_tracker_alarm_is_recomputed_and_needs_the_tracker_held() -> None:
     recomputation missing.
     """
     sim, held, _c = _use_sim("tracker", alien_room="B")
+    next(iter(sim.state.crew.values())).step_timer = 1  # DISC-348: a $6517 pass
     sim.advance()
     assert sim.state.tracker_alarm is True, "held + something adjacent -> armed"
 
@@ -530,6 +531,7 @@ def test_the_tracker_alarm_is_recomputed_and_needs_the_tracker_held() -> None:
     crew.holding = None
     held.holder = None
     held.room_id = crew.room_id
+    next(iter(sim.state.crew.values())).step_timer = 1  # DISC-348: a $6517 pass
     sim.advance()
     assert sim.state.tracker_alarm is False, "a dropped tracker must go silent"
 
@@ -537,6 +539,7 @@ def test_the_tracker_alarm_is_recomputed_and_needs_the_tracker_held() -> None:
     held.room_id = None
     held.holder = crew.id
     crew.holding = held.id
+    next(iter(sim.state.crew.values())).step_timer = 1  # DISC-348: a $6517 pass
     sim.advance()
     assert sim.state.tracker_alarm is True
 

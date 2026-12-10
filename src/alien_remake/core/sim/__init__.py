@@ -948,8 +948,8 @@ class Simulation(OrderMixin, SpecialsMixin):
 
         then `$4832` adds the actor's own (now current) composure, `$483F BPL`
         floors a negative byte at 0, and `$4843` caches it in `$6571,Y`.
-        Not modelled: the +1 when the actor's room is a tracker reading
-        (`$4856-$4870`, `$656E`/`$656F`) - box I12.
+        `$4856-$4870` add 1 when the actor's room is a tracker reading
+        (`$656E`/`$656F`, DISC-348).
         """
         actor = self.state.crew.get(crew_id)
         if actor is None or actor.room_id is None:
@@ -980,6 +980,12 @@ class Simulation(OrderMixin, SpecialsMixin):
             else:                                                # $47FE-$4808
                 modifier = (modifier + int(c.fear)
                             - constants.COMPANION_SUPPORT_PIVOT) & 0xFF
+        # `$4856-$4870` (DISC-348): standing in a tracker reading's room adds
+        # 1. The compare is with the bare room, so a reading taken in a duct
+        # (`$80` added) never matches.
+        if any(room == actor.room_id and not duct
+               for room, duct in self.state.tracker_readings):
+            modifier = (modifier + 1) & 0xFF                     # $4861-$4867
         total = (int(actor.fear) + modifier) & 0xFF              # $4832-$4839
         actor.composure_cache = 0 if total >= 0x80 else total    # $483F-$4843
 
@@ -1152,6 +1158,13 @@ class Simulation(OrderMixin, SpecialsMixin):
             and (alien.dispatched or self._due)
         ):
             self._reset_attack_state(alien)
+            # [C $72FC/$72FF] DISC-348: the tracker scan, then a turn for every
+            # crew member standing at a tracker reading (`$48BA-$48EB`).
+            self._scan_trackers()
+            for crew in self.state.crew.values():
+                if (crew.room_id is not None
+                        and (crew.room_id, crew.in_duct) in self.state.tracker_readings):
+                    self.char_turn_started(crew.id)
             # [C $7302 -> $59A7] P2-17: a body the Alien is carrying is dropped
             # into the ducting once the Alien is inside it - on `$6517` passes
             # only, right after `reset_attack_state` (DISC-343).
@@ -1189,7 +1202,7 @@ class Simulation(OrderMixin, SpecialsMixin):
             # the pulse while the latch is set, exactly as it does the
             # heartbeat. Pushing a fresh one-shot clip per detection is what
             # made the pings machine-gun.
-            self._scan_trackers()
+            # (The tracker scan runs at step 3.75 on `$6517` passes, DISC-348.)
             # **[C $7305] D-155** — `check_deferred_move` calls
             # `apply_blowlock` on every move pass, so an open airlock vents
             # CONTINUOUSLY: walk into one later and it still kills you. We

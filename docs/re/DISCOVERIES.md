@@ -371,6 +371,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-345](#disc-345-every-panel-row-but-quit-cancels-get-and-leave-take-no-time-the-second-item-goes-to-the-spare-hand-the-in-hand-row-does-nothing) | 2026-12-08 | every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing |
 | [DISC-346](#disc-346-the-harpoon-kills-its-firer-and-the-room-and-destroys-their-items) | 2026-12-08 | the harpoon kills its firer and the room, and destroys their items |
 | [DISC-347](#disc-347-after-the-revealed-android-strikes-the-attack-row-aims-at-it) | 2026-12-10 | after the revealed android strikes, the ATTACK row aims at it |
+| [DISC-348](#disc-348-a-quiet-tracker-leaves-a-reading-crew-standing-there-start-a-turn-with-1-composure) | 2026-12-10 | a quiet tracker leaves a reading; crew standing there start a turn with +1 composure |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17047,3 +17048,29 @@ wound and the collapse flag only).
 **I11's other leftovers are covered by DISC-344** (laser from a duct, laser at
 0 charges, the spanner); the laser's `$4AF6` gate is a DEC-044 question like
 I13.
+
+## DISC-348 - a quiet tracker leaves a reading; crew standing there start a turn with +1 composure
+
+**Found:** 2026-12-10, box I12 (the completeness critic's item 5).
+
+**What the original does.** On every `$6517` pass, after `reset_attack_state`
+(`$72F9`), `check_6562 $8E32` falls into `$8E39`: it clears `$656E`/`$656F`/
+`$6570` to `$FF` and takes the two tracker instances in order (`$82E9`,
+`$82EA`). One held in hand (`resolve_char_display_loc $8D71`: location
+`$A0`+slot) either detects - `select_char_turn`, the alarm - or leaves its
+holder's location in `$656E`/`$656F` (`$8D80-$8D91`: the room, + `$80` in a
+duct). Then `find_crew_at_target_loc $48BA` (`$72FF`) calls `init_char_turn`
+for every slot 1-7 standing at a reading (`$48E8-$48EB`), and in
+`init_char_turn` a surfaced actor whose bare room equals a reading gets +1
+(`$4856-$4870`; a reading taken in a duct carries `$80` and never matches).
+
+**What the remake did.** It recomputed the alarm on any "something moved"
+pass, kept no reading, and gave nobody a turn.
+
+**Action:** `GameState.tracker_readings`; `_scan_trackers` records them and
+runs at step 3.75 with `reset_attack_state` (on `$6517` passes only, in the
+ROM's order: reset, scan, turns, body drop); `char_turn_started` adds the +1.
+Not modelled: the Jones reading `$6570` (`$8E87-$8E9F`, while `$650B` is set).
+
+**Measured:** `tools/diff_composure.py` now varies the readings (none, a room,
+a room read from a duct): 0 of 5999 cases differ from the original's `$4784`.

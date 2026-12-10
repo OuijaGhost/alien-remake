@@ -6,8 +6,8 @@ Each case lays out the seven crew (room, duct flag, health, composure, the
 layout and `Simulation.char_turn_started`. Compared: the actor's cached
 effective composure `$6571,Y` (surfaced actors only - in a duct the ROM leaves
 it alone), every slot's composure `$7D55`, and every `$64A9` flag.
-The tracker readings `$656E`/`$656F` are held at `$FF` (no reading): their
-+1 belongs to box I12.
+The tracker readings `$656E`/`$656F` vary too: none (`$FF`), a room, or a
+room read from a duct (+`$80`), for `$4856-$4870`'s +1 (DISC-348).
 
     python tools/diff_pool.py diff_composure
 """
@@ -26,8 +26,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import alien_oracle as ao  # noqa: E402
 
-#: (actor slot, then per slot 1-7: room, duct, health, composure, flag)
-Case = tuple[int, tuple[tuple[int, int, int, int, int], ...]]
+#: (actor slot, per slot 1-7: (room, duct, health, composure, flag),
+#:  tracker readings $656E/$656F as raw bytes: room, room+$80 or $FF)
+Case = tuple[int, tuple[tuple[int, int, int, int, int], ...], tuple[int, int]]
 ROOMS = (6, 8, 27, 12)
 N_CASES = 6000
 
@@ -44,7 +45,9 @@ def turn_cases() -> Iterator[Case]:
         live = [i + 1 for i, s in enumerate(slots) if s[2] >= 2]
         if not live:
             continue
-        yield (rng.choice(live), tuple(slots))
+        readings = tuple(rng.choice((0xFF, 0xFF, rng.choice(ROOMS), rng.choice(ROOMS) + 0x80))
+                         for _ in range(2))
+        yield (rng.choice(live), tuple(slots), readings)
 
 
 GRIDS: dict[str, Callable[[], Iterator[Case]]] = {"turn": turn_cases}
@@ -64,14 +67,14 @@ class _Original:
         mm.cpu.pc = mm.CALL_SENTINEL
 
     def run(self, case: Case) -> dict[str, Any]:
-        actor, slots = case
+        actor, slots, readings = case
         m = self.m
         m.cpu.s = self.s0
         for i, (room, duct, health, comp, flag) in enumerate(slots, start=1):
             m.poke(0x7935 + i, room); m.poke(0x6501 + i, duct)
             m.poke(0x7D45 + i, health); m.poke(0x7D55 + i, comp)
             m.poke(0x64A9 + i, flag); m.poke(0x6571 + i, 0xEE)
-        m.poke(0x656E, 0xFF); m.poke(0x656F, 0xFF)
+        m.poke(0x656E, readings[0]); m.poke(0x656F, readings[1])
         m.poke(0x64B1, actor)
         ok = m.call(0x4784, max_frames=5)
         return {"ok": bool(ok), "eff": m.peek(0x6571 + actor)[0],
@@ -85,7 +88,7 @@ def _remake(case: Case) -> dict[str, Any]:
     from alien_remake.core.sim import Simulation
     from alien_remake.core.state import GameState
 
-    actor, slots = case
+    actor, slots, readings = case
     crew = {}
     for (cid, name, role), (room, duct, health, comp, _flag) in zip(ROSTER, slots):
         c = CrewMember(cid, name, role, gd.ROOM_SLUGS[room])
@@ -95,6 +98,8 @@ def _remake(case: Case) -> dict[str, Any]:
         crew[cid] = c
     state = GameState(crew=crew, alien=Alien(room_id=None))
     state.just_collapsed = {ROSTER[i][0] for i, s in enumerate(slots) if s[4]}
+    state.tracker_readings = [(gd.ROOM_SLUGS[r & 0x7F], bool(r & 0x80))
+                              for r in readings if r != 0xFF]
     sim = Simulation(state=state, rng=random.Random(0))
     actor_id = ROSTER[actor - 1][0]
     sim.char_turn_started(actor_id)
@@ -117,7 +122,7 @@ def sweep(cases: Iterable[Case], orig: _Original | None = None) -> tuple[int, li
             ("composure", o["comp"] != r["comp"]),
             ("flags", o["flags"] != r["flags"])) if differs]
         if why:
-            bad.append({"case": [case[0], [list(s) for s in case[1]]], "why": why,
+            bad.append({"case": [case[0], [list(s) for s in case[1]], list(case[2])], "why": why,
                         "cause": ",".join(why), "rom": o, "remake": r})
     return n, bad
 
