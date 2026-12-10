@@ -357,6 +357,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-331](#disc-331-killing-the-selected-character-ends-that-pass-early-through-draw-map-enter-loop) | 2026-12-09 | killing the selected character ends that pass early, through `draw_map_enter_loop` |
 | [DISC-332](#disc-332-the-sid-reads-are-audio-only-vice-s-dummy-sound-device-makes-d-074-s-and-d-148-s-captures-suspect) | 2026-12-09 | the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect |
 | [DISC-333](#disc-333-meeting-the-selected-character-gives-the-alien-a-20-pass-timer) | 2026-12-08 | meeting the selected character gives the Alien a 20-pass timer |
+| [DISC-334](#disc-334-a-duct-choice-is-re-decided-while-crew-are-with-the-alien-8c72-jmp-89b4) | 2026-12-08 | a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`) |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16531,3 +16532,31 @@ display side (`clear_map_colors`, `begin_active_play`).
 original {20: 8, 60: 8}; remake {20: 13, 60: 12} (was {60: 24}). Idle gate
 (`out/oracle/gate/A2.json`): 2 of 7 metrics outside the spread (surface alone
 0.31 vs 0.42, duct-under-crew 0.061 vs 0.005), down from 3.
+
+## DISC-334 - a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`)
+
+**Found:** 2026-12-08 by the oracle investigation (`apply-move-redecide-8c72`);
+fixed 2026-12-09.
+
+**What the original does.** A duct entry (`$89E5`) and a crawl to the next
+duct cell (`$8AB1`) both end in `JMP alien_apply_move $8C6B`: `JSR
+find_crew_with_alien $8C49` (slot 1-7, the Alien's `$7935`, its `$6501`,
+health >= 2) and, if anyone is found, `$8C72 JMP $89B4` - the chooser runs
+again with new rolls until it leaves by an RTS (a surface route, a hold,
+emerging). `$89B4` is past the hunt-latch read and `guard_6562` (`$89B1`), so
+neither runs again. Effect: with healthy crew on the surface in its room the
+Alien cannot pick the duct; with crew in its duct cell it cannot crawl on and
+can only emerge (13-15). Rare in idle play (about 4 of 900 decisions).
+
+**Action:** `core/alien.py` - `_begin_action(ship, alien, rng, state)` reads
+the hunt latch once and loops the surface chooser (`_begin_surface_action`)
+or the duct chooser while a duct result finds crew (`_crew_with_alien`);
+`advance_alien` passes `state`. `tools/diff_chooser.py` gained a `redecide`
+grid (seven rooms x duct flag x crew on either flag x grille x 48 roll
+streams, ROM `$89B4` called in the oracle with crew poked into slot 1) and a
+`no_redecide` mutant.
+
+**Measured:** `redecide` grid 2496 cases, 0 differ (the mutant - the remake
+as it was - 627 differ); the main `chooser` grid unchanged (735, all A7 or the
+unreachable NARCISSUS state). Idle gate (`out/oracle/gate/A4.json`) unchanged:
+2 of 7 outside, as expected for a rule this rare.

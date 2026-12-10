@@ -37,7 +37,9 @@ import alien_oracle as ao  # noqa: E402
 #: Rolls one decision may draw before it is called a loop.
 LIMIT = 200
 
-Case = tuple[int, int, int, int, int, int]   # room, duct, grille, hunt, first, s
+#: room, duct, grille, hunt, first, s, crew (-1 nobody aboard; 0 or 1: one
+#: healthy crew member in the Alien's room, on the surface or in the duct)
+Case = tuple[int, int, int, int, int, int, int]
 
 
 def _stream(first: int, s: int) -> Iterator[int]:
@@ -70,10 +72,27 @@ def chooser_cases() -> Iterator[Case]:
                 for hunt in (0, 1):
                     for first in range(16):
                         for s in range(3):
-                            yield (room, duct, grille, hunt, first, s)
+                            yield (room, duct, grille, hunt, first, s, -1)
 
 
-GRIDS: dict[str, Callable[[], Iterator[Case]]] = {"chooser": chooser_cases}
+def redecide_cases() -> Iterator[Case]:
+    """`alien_apply_move $8C6B` (DISC-334): one crew member with health 6 in
+    the Alien's room, on its duct flag or the other one."""
+    template = _grille_template()
+    for room in (4, 6, 8, 9, 12, 13, 26):
+        for duct in (0, 1):
+            for crew in (0, 1):
+                for grille in (0, 1):
+                    if grille and template[room] == 0:
+                        continue
+                    for first in range(16):
+                        for s in range(3):
+                            yield (room, duct, grille, 0, first, s, crew)
+
+
+GRIDS: dict[str, Callable[[], Iterator[Case]]] = {
+    "chooser": chooser_cases, "redecide": redecide_cases,
+}
 
 
 class _Exhausted(Exception):
@@ -114,7 +133,7 @@ class _Original:
         self.s0 = m.cpu.s
 
     def run(self, case: Case) -> dict[str, Any]:
-        room, duct, grille, hunt, first, s = case
+        room, duct, grille, hunt, first, s, crew = case
         m = self.m
         m.cpu.s = self.s0
         m.poke(0x7935, room); m.poke(0x6501, duct); m.poke(0x8676 + room, grille)
@@ -122,6 +141,8 @@ class _Original:
         m.poke(0x64EE, 0)
         for slot in range(1, 8):               # nobody aboard: no $8C72 re-decide
             m.poke(0x7935 + slot, 0xFE)
+        if crew >= 0:                          # slot 1 in the Alien's room, hp 6
+            m.poke(0x7935 + 1, room); m.poke(0x6501 + 1, crew); m.poke(0x7D45 + 1, 6)
         self.st.update(gen=_stream(first, s), n=0)
         ok = m.call(0x89B4, max_frames=20) and self.st["n"] <= LIMIT
         return {"ok": ok, "tgt": m.peek(0x64E6)[0], "tmr": m.peek(0x64EE)[0],
@@ -132,7 +153,10 @@ def _remake(sim: Any, case: Case) -> dict[str, Any]:
     from alien_remake.core import alien as A
     from alien_remake.core import gamedata_snapshot as gd
 
-    room, duct, grille, hunt, first, s = case
+    from alien_remake.core.crew import CrewMember, Role
+    from alien_remake.core.state import GameState
+
+    room, duct, grille, hunt, first, s, crew = case
     slug = gd.ROOM_SLUGS
     g = next((x for x in sim.ship.grilles if x.room_id == slug[room]), None)
     saved = g.is_open if g else None
@@ -143,7 +167,12 @@ def _remake(sim: Any, case: Case) -> dict[str, Any]:
     keep = A._roll_hunt
     A._roll_hunt = lambda a, r, _h=bool(hunt): _h
     try:
-        A._begin_action(sim.ship, al, rolls)
+        state = None
+        if crew >= 0:
+            c = CrewMember("dallas", "Dallas", Role.CAPTAIN, slug[room])
+            c.in_duct, c.health = bool(crew), 6
+            state = GameState(crew={"dallas": c})
+        A._begin_action(sim.ship, al, rolls, state)
         ok = True
     except _Exhausted:
         ok = False
@@ -160,7 +189,7 @@ def _remake(sim: Any, case: Case) -> dict[str, Any]:
 
 def cause(case: Case, why: list[str]) -> str:
     """Which known difference a mismatch is (todo.md boxes), else 'other'."""
-    room, duct, grille, hunt, first, s = case
+    room, duct, grille, hunt, first, s, crew = case
     if room == 34 and not duct and grille == 0:
         return "N2: NARCISSUS with grille byte 0 (a state play does not reach)"
     if duct and hunt:
@@ -203,7 +232,14 @@ def _mutant_band_bounds() -> None:
         b + 1 for b in constants.ROUTE_BAND_BOUNDS_GRILLE_SHUT)
 
 
+def _mutant_no_redecide() -> None:
+    """The remake before DISC-334: no `$8C72` re-decide."""
+    from alien_remake.core import alien
+    alien._crew_with_alien = lambda state, a: False
+
+
 MUTANTS: dict[str, Callable[[], None]] = {
     "duct_timer": _mutant_duct_timer,
     "band_bounds": _mutant_band_bounds,
+    "no_redecide": _mutant_no_redecide,
 }

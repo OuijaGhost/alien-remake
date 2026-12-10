@@ -542,7 +542,7 @@ def _burst_grille(ship: ShipMap, alien: Alien, room_id: str) -> bool:
     return True
 
 
-def _begin_duct_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
+def _begin_duct_action(ship: ShipMap, alien: Alien, rng: random.Random) -> bool:
     """The Alien's move while **inside** the ducts — [C $8A74], P-6.
 
     Roll bands pick a compass (duct) neighbour: 0-2 N, 3-5 E, 6-8 S, 9-12 W;
@@ -565,7 +565,7 @@ def _begin_duct_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
         alien.dest_id = alien.room_id      # $8A95 STA $64E6 (bit 7 clear)
         alien.dest_in_duct = False
         alien.timer = constants.ALIEN_DUCT_TICKS   # $8A98 LDA #$28
-        return
+        return False                       # an RTS exit
     exits = ship.duct_exits(alien.room_id)
     order = [d for d in ("north", "east", "south", "west")]
     band = sum(1 for edge in constants.ALIEN_DUCT_DIR_BANDS if roll >= edge)
@@ -577,6 +577,7 @@ def _begin_duct_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
     # a surface move's literal 60 — crawling vs walking.
     alien.timer = constants.ALIEN_DUCT_TRAVEL_TICKS
     alien.dest_in_duct = True              # $8AA6 ADC #$80: still in the ducts
+    return True                            # $8AB1 JMP alien_apply_move
 
 
 #: `$89C4`'s loop is unbounded in the ROM; bound it here so a pathological map
@@ -591,12 +592,58 @@ _NARCISSUS_SLUG = ROOM_SLUGS[0x22]
 NARCISSUS_SLUG = _NARCISSUS_SLUG
 
 
-def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
-    """Roll the next action exactly as the decoded routine does."""
+def _crew_with_alien(state: GameState, alien: Alien) -> bool:
+    """`find_crew_with_alien $8C49`: crew slot 1-7 in the Alien's room and
+    duct state with health >= 2 (Jones is not a slot)."""
+    return any(
+        c.alive and c.room_id == alien.room_id and c.in_duct == alien.in_duct
+        and c.health >= constants.CREW_INCAPACITATED_BELOW
+        for c in state.crew.values()
+    )
+
+
+def _surface_shut(ship: ShipMap, room_id: str) -> bool:
+    """`$89BF LDA $8676,Y`: nonzero takes the grille-shut chooser (DISC-329)."""
+    return _grille_is_shut(ship, room_id) or room_id == _NARCISSUS_SLUG
+
+
+def _begin_action(
+    ship: ShipMap, alien: Alien, rng: random.Random, state: GameState | None = None,
+) -> None:
+    """Roll the next action exactly as the decoded routine does.
+
+    **[C $8C6B-$8C72] DISC-334 - a duct result is re-decided while crew are
+    with the Alien.** A duct entry (`$89E5`) and a crawl to the next duct cell
+    (`$8AB1`) both end in `JMP alien_apply_move $8C6B`, which calls
+    `find_crew_with_alien $8C49` and, if anyone is there, `$8C72 JMP $89B4`:
+    the whole chooser runs again with fresh rolls until it takes an RTS exit
+    (a surface route, a hold, or emerging). With crew on the surface in its
+    room the Alien cannot choose the duct; with crew in its duct cell it
+    cannot crawl on. `$89B4` comes after the hunt-latch read and
+    `guard_6562`, so the latch is decided once for the whole decision.
+    ``state`` is needed for the crew test; without it there is none.
+    """
     assert alien.room_id is not None
-    if alien.in_duct:
-        _begin_duct_action(ship, alien, rng)
-        return
+    hunting: bool | None = None
+    for _ in range(_MAX_MOVE_ROLLS):
+        if alien.in_duct:
+            applied = _begin_duct_action(ship, alien, rng)
+        else:
+            if hunting is None:
+                # [C $89F7] D-159 - the hunt latch `$64B4`, read once.
+                hunting = _surface_shut(ship, alien.room_id) and _roll_hunt(alien, rng)
+            applied = _begin_surface_action(ship, alien, rng, hunting)
+        if not applied or state is None or not _crew_with_alien(state, alien):
+            return
+        # `$8C72 JMP $89B4` - choose again.
+
+
+def _begin_surface_action(
+    ship: ShipMap, alien: Alien, rng: random.Random, hunting: bool,
+) -> bool:
+    """`$89BC-$8A71`, the surface chooser. True when it ended in a duct entry
+    (`$89E5 JMP alien_apply_move`)."""
+    assert alien.room_id is not None
     # **[C $89C4] P2-19 — `alien_choose_move` is a RE-ROLL LOOP, not a single
     # roll.** Every rejected outcome does `JMP $89C4` and rolls again:
     #
@@ -626,7 +673,7 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
     # there is ever burst), so the NARCISSUS always takes the grille-shut
     # bands. CORRIDOR_6's byte is 0 (no grille drawn), so it takes the open
     # path, which is what `_grille_is_shut` already returns for it.
-    shut = _grille_is_shut(ship, alien.room_id) or alien.room_id == _NARCISSUS_SLUG
+    shut = _surface_shut(ship, alien.room_id)
     duct_at = (
         constants.ALIEN_DUCT_THRESHOLD_GRILLE_SHUT if shut
         else constants.ALIEN_DUCT_THRESHOLD_GRILLE_OPEN
@@ -641,7 +688,7 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
     # Rolled here, before the destination loop, so one latch governs the whole
     # action exactly as `$64B4` does. `alien_choose_move` (the grille-open
     # path, `$8A36`) never consults it at all — hence the `shut and` guards.
-    hunting = shut and _roll_hunt(alien, rng)
+    # (`hunting` is the latch `_begin_action` read once for this decision.)
     for _ in range(_MAX_MOVE_ROLLS):
         roll = rng.randrange(constants.ALIEN_ROLL_SIDES)
         if roll >= duct_at:
@@ -661,7 +708,7 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
             alien.dest_id = alien.room_id      # $89DD STA $64E6 (+$80)
             alien.dest_in_duct = True
             alien.timer = constants.ALIEN_DUCT_TICKS   # $89E0 LDA #$28
-            return
+            return True                        # $89E5 JMP alien_apply_move
         # Real ship: the game's own route tables (§8.10); synthetic maps without
         # them fall back to the compass approximation.
         dest = _route_dest(ship, alien.room_id, roll, bounds)
@@ -686,7 +733,7 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
                 continue                       # `$8A04 JMP $89C4`
             alien.dest_id = None               # `$89FA BEQ $8A11`: hold position
             alien.timer = constants.ALIEN_MOVE_TICKS          # `$89F2` #$3C
-            return
+            return False
         alien.dest_id = dest
         alien.dest_in_duct = False             # a surface route: bit 7 clear
         if hunting:
@@ -695,11 +742,12 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
             alien.timer = constants.ALIEN_PURSUIT_TICKS       # `$8A0C` #$14
         else:
             alien.timer = constants.ALIEN_MOVE_TICKS          # `$89F2` #$3C
-        return
+        return False
     # Unreachable on the real ship (no room refuses every roll). On a synthetic
     # map with no ducting the loop could spin; hold position instead.
     alien.dest_id = None
     alien.timer = constants.ALIEN_MOVE_TICKS
+    return False
 
 
 def _roll_hunt(alien: Alien, rng: random.Random) -> bool:
@@ -832,7 +880,7 @@ def advance_alien(
             alien.dest_in_duct = lands_in_duct
             return
         alien.in_duct = lands_in_duct
-    _begin_action(ship, alien, rng)
+    _begin_action(ship, alien, rng, state)          # with the `$8C6B` re-decide
     return
 
 
