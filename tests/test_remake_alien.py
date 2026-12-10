@@ -489,16 +489,17 @@ def test_resolve_attack_is_deterministic_per_item() -> None:
 
 def test_resolve_attack_the_prod_and_spanner_wound_too() -> None:
     # The old "lethal subset" was invented: the electric prod and spanner each
-    # deterministically wound +1 (ids 0-2 / 18-19, DISASSEMBLY §8.8).
-    for item in ("elctrc_prd", "spanner", "laser_pist"):
+    # deterministically wound +1 (ids 0-2 / 18-19, DISASSEMBLY §8.8); the
+    # laser wounds +2 (`$4B17` INC, then `$497A` INC again - DISC-344).
+    for item, wounds in (("elctrc_prd", 1), ("spanner", 1), ("laser_pist", 2)):
         alien = Alien(room_id="A")
         result = resolve_attack(alien, item)
-        assert result.hit is True and alien.damage == 1
+        assert result.hit is True and alien.damage == wounds
 
 
 def test_resolve_attack_kills_once_wounds_reach_the_threshold() -> None:
     alien = Alien(room_id="A", damage=constants.ALIEN_DAMAGE_TO_KILL - 1)
-    result = resolve_attack(alien, "laser_pist")  # +1 -> 50
+    result = resolve_attack(alien, "laser_pist")  # +2 -> 51 (DISC-344)
     assert result.hit is True and result.killed is True
     assert alien.alive is False
 
@@ -565,6 +566,7 @@ def _sim_ready_to_attack(*, airlock_open: bool) -> Simulation:
 def test_attack_order_kills_the_alien_and_wins_by_kill() -> None:
     sim = _sim_ready_to_attack(airlock_open=False)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.COMPLETED
     assert sim.state.phase is GamePhase.WON
@@ -575,6 +577,7 @@ def test_attack_order_kills_the_alien_and_wins_by_kill() -> None:
 def test_attack_order_in_an_open_airlock_wins_by_airlock() -> None:
     sim = _sim_ready_to_attack(airlock_open=True)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.win_route is WinRoute.ALIEN_AIRLOCKED
 
@@ -587,6 +590,7 @@ def test_attack_order_without_the_alien_present_is_blocked() -> None:
     )
     sim = Simulation(state=state, ship=ship)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.phase is GamePhase.RUNNING
@@ -599,6 +603,7 @@ def test_attack_order_posts_a_hits_alien_notice() -> None:
     own banner (full disassembly §8.8, `$4BE0`) was never shown."""
     sim = _sim_ready_to_attack(airlock_open=False)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.notice == constants.NOTICE_HITS_ALIEN.format(name="Ripley")
     assert sim.state.notice_ticks == constants.NOTICE_TICKS
@@ -620,6 +625,7 @@ def test_smashing_the_tracker_on_attack_posts_its_own_notice() -> None:
     # FixedRandom - randrange does not map linearly onto random()).
     sim = Simulation(state=state, ship=ship, rng=RollRandom(0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.notice == constants.NOTICE_TRACKER_SMASHED.format(name="Ripley")
 
@@ -635,6 +641,7 @@ def test_entangling_with_the_net_posts_its_own_notice() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=RollRandom(0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.notice == constants.NOTICE_NET_USED.format(name="Ripley")
 
@@ -656,6 +663,7 @@ def test_attacking_with_an_exhausted_laser_posts_the_roms_own_message() -> None:
     )
     sim = Simulation(state=state, ship=ship)
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.notice == constants.NOTICE_LASER_EXHAUSTED.format(name="Ripley")
@@ -673,6 +681,7 @@ def test_using_an_empty_extinguisher_posts_the_roms_own_message() -> None:
     )
     sim = Simulation(state=state, ship=ship)
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.notice == constants.NOTICE_EXTINGUISHER_EMPTY.format(name="Ripley")
@@ -956,6 +965,7 @@ def test_use_cat_box_in_the_wrong_room_is_blocked() -> None:
     )
     sim = Simulation(state=state, ship=_line_ship())
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.jones_caught is False
@@ -1064,13 +1074,15 @@ def test_landed_attack_spills_acid_into_the_room() -> None:
     # (D-027: the harpoon's room-damage spill is +15, not the +6 other weapons
     # do — see constants.ROOM_DAMAGE_PER_ATTACK_HARPOON).
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.room_damage.get("A", 0) == constants.ROOM_DAMAGE_PER_ATTACK_HARPOON
 
 
 def test_non_harpoon_landed_attack_spills_the_smaller_amount() -> None:
-    # D-027: only the harpoon takes the +15/breach@5 room-damage path; every
-    # other weapon (spanner here) takes the +6/breach@14 path instead.
+    # D-027 / DISC-344: the harpoon takes the +15/breach@5 path, the laser fired
+    # on the surface the +6/breach@14 path, and every other weapon (the
+    # spanner here) adds nothing to the room at all.
     ship = _airlock_ship()
     state = GameState(
         crew={
@@ -1083,8 +1095,26 @@ def test_non_harpoon_landed_attack_spills_the_smaller_amount() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=FixedRandom(value=0.0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
+    sim.advance()
+    assert sim.state.room_damage.get("A", 0) == 0, "the spanner leaves the room"
+
+    laser = GameState(
+        crew={
+            "ripley": CrewMember(
+                "ripley", "Ripley", Role.WARRANT_OFFICER, "A", holding_init="laser_pist_1"
+            )
+        },
+        items={"laser_pist_1": ItemInstance("laser_pist_1", "laser_pist", room_id=None,
+                                            holder="ripley", uses_left=10)},
+        alien=Alien(room_id="A", damage=constants.ALIEN_DAMAGE_TO_KILL - 2),
+    )
+    sim = Simulation(state=laser, ship=ship, rng=FixedRandom(value=0.0))
+    sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.room_damage.get("A", 0) == constants.ROOM_DAMAGE_PER_ATTACK
+    assert laser.items["laser_pist_1"].uses_left == 9, "$4ACA: a charge per shot"
 
 
 def test_net_attack_entangles_the_alien_and_is_consumed() -> None:
@@ -1104,6 +1134,7 @@ def test_net_attack_entangles_the_alien_and_is_consumed() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=FixedRandom(value=0.0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.alien is not None
     # >= rather than an exact sum: the Alien's own per-tick move/timer
@@ -1132,6 +1163,7 @@ def test_tracker_attack_wounds_and_is_consumed() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=FixedRandom(value=0.0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.alien is not None
     assert sim.state.alien.damage == 1

@@ -367,6 +367,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-341](#disc-341-a-broken-crew-member-s-order-gives-way-to-the-composure-gate-and-a-full-room-makes-a-move-wait-32) | 2026-12-08 | a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32 |
 | [DISC-342](#disc-342-effective-composure-is-computed-at-the-start-of-a-turn-and-cached-bodies-in-the-room-count) | 2026-12-08 | effective composure is computed at the start of a turn and cached; bodies in the room count |
 | [DISC-343](#disc-343-given-the-original-s-own-rolls-the-remake-now-plays-the-idle-game-pass-for-pass-what-is-left-is-the-rng) | 2026-12-10 | given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG |
+| [DISC-344](#disc-344-attack-is-carried-out-when-its-countdown-runs-out-only-the-harpoon-and-a-surface-laser-damage-the-room-the-laser-wounds-2-and-spends-a-charge) | 2026-12-08 | ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16909,3 +16910,49 @@ uniform rolls. A ROM-shaped RNG with independently drawn `$A2` steps
 inside the spread but not duct-under-crew; matching it would mean modelling
 the pass clock that drives `$A2` as well. That is a design choice for the
 owner (todo.md, box A14).
+
+## DISC-344 - ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge
+
+**Found:** 2026-12-08 by the oracle investigation
+(`attack-resolves-on-issue-not-expiry`, `wound-room-damage-only-laser-harpoon`,
+`room-damage-only-harpoon-and-surface-laser`, `laser-two-wounds-and-charge-on-attack`,
+`laser-wounds-plus-two`, `laser-destroys-items-in-room`, `no-item-attack-notice`,
+`extinguisher-charge-on-attack`); fixed 2026-12-10.
+
+**What the original does.**
+* `$48F4-$4901` only arms ATTACK: `$64EE,Y` = `$28` + `compute_action_delay`,
+  `$650C,Y` = 2. It is carried out when the countdown runs out (`$7226-$7239`),
+  after `resolve_char_move`'s composure gate (DISC-341), through
+  `sub_char_special $8751` -> `$4911`, which checks again that the Alien is in
+  the attacker's room (`$4919`) and duct state (`$4927`) and that the attacker
+  has health >= 2 (`$4936`) - otherwise `$4921 -> $4BD7` clears the order with
+  no effect. Nothing in hand: no effect either. No second delay is added.
+* Room damage (`$653F` at the attacker's room) is written on two paths only:
+  the harpoon (`$4A87-$4A97`, +15) and the laser fired on the surface
+  (`$4AE7-$4B00`, +6); `$4A13 LDA $6501,Y / BNE` skips the harpoon's write from
+  a duct and the laser's duct path (`$4AD5-$4AE4`) has none. The prod,
+  incinerator, spanner and tracker wound without touching the room.
+* The laser (`$4AB1`) tests and spends its charge (`$4AB2 LDA $4B37,X`, `$4ACA
+  DEC`; spent: `$4B94` "EXHAUSTED"), destroys every item lying in the room
+  (`remove_room_object $4BA8`), and wounds twice (`$4B17 INC $7D45`, then
+  `$497A` INC again). The extinguisher's ATTACK spends its charge the same way.
+
+**What the remake did.** It resolved ATTACK and USE on the first pass after
+the order (and then added the delay again), checked the Alien only then, added
++6 room damage for every wounding item, gave the laser +1 and no charge on
+ATTACK, and posted "hits Alien" with nothing in hand.
+
+**Action:** `core/sim/orders.py` - ATTACK/USE wait for the countdown, take the
+composure gate, then `_resolve_attack_order` re-checks `$4911-$4936`, aborts
+with nothing in hand, spends the laser's or extinguisher's charge (one place;
+USE no longer spends the laser's again), clears the room's loose items for a
+surface laser shot, and adds room damage only for the harpoon or a surface
+laser. `ITEM_ATTACK_DAMAGE["laser_pist"]` = 2. 27 tests that queued an attack
+and advanced once now let the countdown run out first (the D-168 convention).
+
+**Measured / consequence.** Suite passes. The winnability sweep's hunter policy
+now wins ORIGINAL 0/16 (was 9), UPDATED gated 1/16 (seed 14, the new pin),
+turn-based 0/16: its crew walk in, wait out a 40-plus-pass ATTACK beside the
+Alien, and break. The rules are oracle-verified, so this is the policy's limit,
+not proof the game is unwinnable; the two bot-winnability tests are marked
+expected failures citing this entry and box Z3.

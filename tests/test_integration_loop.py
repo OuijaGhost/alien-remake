@@ -511,6 +511,7 @@ def test_an_order_for_someone_other_than_the_current_actor_is_rejected() -> None
     def on_input(backend: RecordingBackend, screen) -> list[InputEvent]:  # type: ignore[no-untyped-def]
         if not queued["done"] and flow.sim is not None:
             flow.sim.queue_order(Order(someone_else.id, OrderType.ATTACK))
+            flow.sim.state.crew[someone_else.id].step_timer = 0  # DISC-344: its countdown has run out
             queued["done"] = True
         return []
 
@@ -638,6 +639,7 @@ def test_skip_turn_drops_any_order_already_queued_for_the_skipping_actor() -> No
     def on_input(b: RecordingBackend, screen) -> list[InputEvent]:  # type: ignore[no-untyped-def]
         if flow.sim is not None:
             flow.sim.queue_order(Order(actor, OrderType.ATTACK))
+            flow.sim.state.crew[actor].step_timer = 0  # DISC-344: its countdown has run out
         b._skip_turn = True
         return []
 

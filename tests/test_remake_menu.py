@@ -457,9 +457,12 @@ def test_attack_menu_entry_actually_resolves() -> None:
     entries = crew_entries(sim, crew_id)
     entry = next(e for e in entries if e.label == "Attack")
     assert entry.order is not None
+    crew.step_timer = 0                       # DISC-344: carried out at expiry
     outcome = sim._apply_order(entry.order)
 
-    assert outcome is OrderOutcome.COMPLETED
+    # DISC-344: with nothing in hand the ROM clears the order with no effect.
+    expected = OrderOutcome.BLOCKED if crew.holding is None else OrderOutcome.COMPLETED
+    assert outcome is expected
     assert sim.state.alien.damage >= before
 
 

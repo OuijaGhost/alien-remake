@@ -73,7 +73,7 @@ def test_item_attack_damage_table() -> None:
     assert dmg["elctrc_prd"] == 1    # [C $4976] CMP #$06 / BCC -> INC $7D45
     assert dmg["incineratr"] == 1
     assert dmg["spanner"] == 1       # [C $498D] CMP #$12 / BCS
-    assert dmg["laser_pist"] == 1
+    assert dmg["laser_pist"] == 2  # DISC-344: $4B17 INC then $497A INC
     # D-033 corrected the tracker 0 -> 1: `$49B5` falls through to `$497A`.
     assert dmg["tracker"] == 1
     assert dmg["net"] == 0           # no wound, but it entangles (below)

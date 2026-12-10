@@ -254,6 +254,7 @@ def test_use_weapon_wounds_the_alien() -> None:
     sim.rng = random.Random(0)
     before = sim.state.alien.damage  # type: ignore[union-attr]
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     # A landed hit raises the Alien's wound counter (may miss on some seeds, so
     # try a few deterministic seeds until one lands).
@@ -262,6 +263,7 @@ def test_use_weapon_wounds_the_alien() -> None:
             break
         sim.rng = random.Random(seed)
         sim.queue_order(Order("ripley", OrderType.USE))
+        sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
         sim.advance()
     assert sim.state.alien.damage > before  # type: ignore[union-attr]
 
@@ -272,6 +274,7 @@ def test_use_non_lethal_item_is_a_harmless_swing() -> None:
     sim, _held, _c = _use_sim("net")
     before = sim.state.alien.damage  # type: ignore[union-attr]
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.alien.damage == before  # type: ignore[union-attr]
     assert sim.state.alien.alive  # type: ignore[union-attr]
@@ -285,12 +288,14 @@ def test_use_tracker_raises_an_ambiguous_alarm_and_is_not_charge_based() -> None
     # Alien in "B" -- adjacent to Ripley's "A" on the line ship.
     sim, held, _c = _use_sim("tracker", alien_room="B")
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.tracker_alarm is True
     assert not hasattr(sim.state, "alien_reading_room")  # invention removed
     assert held.uses_left is None                        # not consumed
     # Still usable, repeatedly.
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.tracker_alarm is True
 
@@ -303,6 +308,7 @@ def test_tracker_alarm_is_silent_when_nothing_else_is_moving() -> None:
     sim, _held, _c = _use_sim("tracker", alien_room=None)
     sim.state.jones_room_id = None
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.tracker_alarm is False
 
@@ -319,6 +325,7 @@ def test_use_extinguisher_silences_the_alarm_but_never_repairs() -> None:
     sim.state.room_damage["A"] = 10
     sim.state.room_alarm["A"] = 1          # an alarm is sounding
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.room_alarm["A"] == 0  # silenced
     assert sim.state.room_damage["A"] == 10  # damage UNCHANGED - never repaired
@@ -345,10 +352,12 @@ def test_exhausted_consumable_cannot_be_used() -> None:
     sim.state.room_damage["A"] = 10
     sim.state.room_alarm["A"] = 1    # D-044: an alarm must be sounding to fight
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()  # fights the fire, spends the last charge
     assert held.exhausted
     sim.state.room_alarm["A"] = 1    # alarm returns, but the extinguisher is spent
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
 
@@ -425,7 +434,8 @@ def test_attack_damage_is_deterministic_per_item() -> None:
 
     dmg = constants.ITEM_ATTACK_DAMAGE
     assert dmg["harpn_gun"] == 5          # $49F6 ADC #$05, guaranteed
-    assert dmg["elctrc_prd"] == dmg["laser_pist"] == dmg["tracker"] == 1
+    assert dmg["elctrc_prd"] == dmg["tracker"] == 1
+    assert dmg["laser_pist"] == 2         # DISC-344: $4B17 INC then $497A INC
     assert dmg["net"] == dmg["fire_extng"] == dmg["cat_box"] == 0
 
 

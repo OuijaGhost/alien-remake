@@ -263,7 +263,7 @@ ITEM_ATTACK_DAMAGE: dict[str, int] = {
     "incineratr": 1,    # ids 3-5
     "spanner": 1,       # ids 18-19 ($498D CMP #$12 / BCS -> INC $7D45)
     "harpn_gun": 5,     # id 12     ($49F6 ADC #$05) — one shot, always lands
-    "laser_pist": 1,    # ids 13-15 (after the charge check)
+    "laser_pist": 2,    # ids 13-15: $4B17 INC, then $497A INC again (DISC-344)
     "net": 0,           # id 16 — no wound, but a real entangle effect: see
                         # ALIEN_NET_ENTANGLE_TICKS below (D-033).
     # D-033 (2026-07-24), corrected from 0: the "TRACKER SMASHED" path

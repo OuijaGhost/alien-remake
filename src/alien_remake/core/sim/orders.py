@@ -282,15 +282,19 @@ class OrderMixin(SimulationState):
             self._charge_action_delay(crew)      # [C $8460]
             return OrderOutcome.COMPLETED
 
-        if order.type is OrderType.ATTACK:
-            outcome = self._resolve_attack_order(crew.id, crew.room_id)
-            self._charge_action_delay(crew)      # [C $48FC]
-            return outcome
-
-        if order.type is OrderType.USE:
-            outcome = self._resolve_use_order(crew, crew.room_id)
-            self._charge_action_delay(crew)      # [C $7B6E]
-            return outcome
+        if order.type in (OrderType.ATTACK, OrderType.USE):
+            # **DISC-344.** `$48F4-$4901` only arms the action (`$64EE,Y` =
+            # `$28` + `compute_action_delay`, `$650C,Y` = 2): it is carried out
+            # when the countdown runs out (`$7226-$7239`), after the composure
+            # gate, and adds no second delay.
+            if crew.step_timer > 0:
+                return OrderOutcome.IN_TRANSIT
+            took = self._low_composure_turn(crew)
+            if took is not None:
+                return took
+            if order.type is OrderType.ATTACK:
+                return self._resolve_attack_order(crew.id, crew.room_id)
+            return self._resolve_use_order(crew, crew.room_id)
 
         if order.type is OrderType.SELECT_ITEM:
             # **[C $829A/$829B] Bring the spare to hand (DISC-261).** The ROM
@@ -373,8 +377,10 @@ class OrderMixin(SimulationState):
             # not a guess. Damage/effect is deterministic per item
             # (constants.ITEM_ATTACK_DAMAGE / ALIEN_NET_ENTANGLE_TICKS).
             outcome = self._resolve_attack_order(crew.id, room_id)
-        # Spend a charge only on a use that actually took effect.
-        if item.uses_left is not None and outcome is OrderOutcome.COMPLETED:
+        # Spend a charge only on a use that actually took effect - except the
+        # laser, whose charge the attack dispatcher spends itself (DISC-344).
+        if (item.uses_left is not None and outcome is OrderOutcome.COMPLETED
+                and t != "laser_pist"):
             item.uses_left = max(0, item.uses_left - 1)
         return outcome
     def _tracker_detects(self, holder: CrewMember) -> bool:
@@ -532,11 +538,35 @@ class OrderMixin(SimulationState):
         removed from the world, not merely charge-decremented.
         """
         alien = self.state.alien
-        if alien is None or not alien.alive or alien.room_id != room_id:
-            return OrderOutcome.BLOCKED
         crew = self.state.crew[crew_id]
+        # **[C $4911-$4936] DISC-344** - checked again when the countdown runs
+        # out: the Alien in the attacker's room (`$4919`) and duct state
+        # (`$4927`), the attacker's health >= 2 (`$4936`); otherwise `$4921 ->
+        # $4BD7` clears the order with no effect.
+        if (alien is None or not alien.alive or alien.room_id != room_id
+                or alien.in_duct != crew.in_duct
+                or crew.health < constants.CREW_INCAPACITATED_BELOW):
+            return OrderOutcome.BLOCKED
         item = self.state.items.get(crew.holding) if crew.holding is not None else None
         item_type_id = item.type_id if item is not None else None
+        if item is None:
+            return OrderOutcome.BLOCKED      # DISC-344: nothing in hand, no effect
+        # **[C $4AB2-$4ACA] DISC-344 - the laser's and the extinguisher's
+        # charge is tested and spent here, on ATTACK as on USE (one dispatcher).**
+        if item.uses_left is not None and item_type_id in ("laser_pist", "fire_extng"):
+            if item.exhausted:
+                self._post_notice((constants.NOTICE_LASER_EXHAUSTED
+                                   if item_type_id == "laser_pist"
+                                   else constants.NOTICE_EXTINGUISHER_EMPTY
+                                   ).format(name=crew.name))
+                return OrderOutcome.BLOCKED                    # $4AB7 / $4B94
+            item.uses_left -= 1                                # $4ACA DEC $4B37,X
+        if item_type_id == "laser_pist" and not crew.in_duct:
+            # `$4AE7-$4AED` then `remove_room_object $4BA8`: every item lying
+            # in the room is destroyed by the shot (DISC-344).
+            for iid in [i.id for i in self.state.items.values()
+                        if i.holder is None and i.room_id == room_id]:
+                del self.state.items[iid]
         result = resolve_attack(
             alien, item_type_id,
             damage_to_kill=(
@@ -564,7 +594,11 @@ class OrderMixin(SimulationState):
         # (full disassembly §8.6 — this is why shooting the Alien wrecks a room).
         # FV-2.6/D-027: the harpoon hits much harder than any other weapon here
         # too (+15 vs +6) — real per-item ROM behaviour, not a guess.
-        if result.hit:
+        # **[C $4A87-$4A97, $4AF0-$4B00] DISC-344 - room damage comes from the
+        # harpoon (+15) and the laser (+6) only, and only fired on the surface
+        # (`$4A13 LDA $6501,Y / BNE` skips it from a duct; the laser's duct
+        # path `$4AD5-$4AE4` has no write). Every other wound leaves the room.
+        if result.hit and not crew.in_duct and item_type_id in ("harpn_gun", "laser_pist"):
             amount = (
                 ROOM_DAMAGE_PER_ATTACK_HARPOON
                 if item_type_id == "harpn_gun"
