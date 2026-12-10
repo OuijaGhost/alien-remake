@@ -33,8 +33,11 @@ from alien_remake.runner import run_realtime
 
 def test_orders_execute_at_every_fear_level() -> None:
     # 1:1 regression: the decoded order path has no compliance roll, so a MOVE
-    # order completes at fear 0, mid, and max alike (only the walk timer applies).
-    for fear in (0, 5, constants.FEAR_MAX):
+    # order completes at any composure that reaches `dispatch_char_action`.
+    # **DISC-341:** composure 0 does not - `resolve_char_move`'s gate (`$5170`)
+    # sends that crew member wandering at the countdown's end instead, which
+    # `test_a_broken_crewman_wanders_instead_of_obeying` pins.
+    for fear in (5, constants.FEAR_MAX):
         ship = ShipMap()
         ship.add_room(Room("A", 0, "A", 0, 0))
         ship.add_room(Room("B", 0, "B", 1, 0))
@@ -82,3 +85,24 @@ def test_runner_honors_tick_hz_against_the_real_wall_clock() -> None:
     # Wide tolerance: this only needs to catch a broken pacing loop (e.g. no
     # sleep at all, or sleeping a fixed unrelated duration), not measure jitter.
     assert 0.5 * expected_seconds <= elapsed <= 2.0 * expected_seconds
+
+
+def test_a_broken_crewman_wanders_instead_of_obeying() -> None:
+    """**[C $5170-$5205] DISC-341.** At effective composure 0 on the surface,
+    the turn the order would have used is `char_wander`'s: the order is
+    dropped and the countdown re-armed to 40 (or 32 into a full room)."""
+    ship = ShipMap()
+    ship.add_room(Room("A", 0, "A", 0, 0))
+    ship.add_room(Room("B", 0, "B", 1, 0))
+    ship.add_door("A", "B")
+    crew = CrewMember("t", "Test", Role.CAPTAIN, "A", fear=0, walk_ticks=1)
+    keeper = CrewMember("k", "Keeper", Role.CAPTAIN, "B", fear=5)
+    sim = Simulation(
+        state=GameState(crew={"t": crew, "k": keeper}, alien=Alien(room_id=None)),
+        ship=ship, rng=random.Random(99),
+    )
+    sim.queue_order(Order("t", OrderType.MOVE_TO, "B"))
+    for _ in range(_constants.MOVE_ACTION_TICKS + sim._action_delay_for(crew) + 2):
+        sim.advance()
+    assert sim.pending_orders == 0, "the order was dropped ($5205)"
+    assert crew.wander_pending

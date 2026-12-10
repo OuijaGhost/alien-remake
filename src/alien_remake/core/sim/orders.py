@@ -155,11 +155,6 @@ class OrderMixin(SimulationState):
                     crew.step_timer = 0
                     return OrderOutcome.BLOCKED
                 path, next_room = walk, walk[1]
-            # Room capacity (R-16b, D-018): if the next room already holds
-            # ROOM_CAPACITY others, wait here rather than entering — no walk
-            # progress until a slot frees.
-            if self._room_occupants(next_room, exclude=crew.id) >= ROOM_CAPACITY:
-                return OrderOutcome.IN_TRANSIT
             # **[C $7B69] P3-2 — the real room-move duration.** The move
             # handler loads a flat `#$40` (64) into `$64EE,Y` and *then* calls
             # `compute_action_delay`, which ADDS the per-slot and per-health
@@ -174,6 +169,23 @@ class OrderMixin(SimulationState):
             # `_apply_order` call with a zero clock acts immediately, which is
             # what the unit tests want.
             if crew.step_timer > 0:
+                return OrderOutcome.IN_TRANSIT
+            # **DISC-341** - the order is carried out at the countdown's end,
+            # after `resolve_char_move`'s composure gate (`$5170`) and through
+            # `dispatch_char_action`'s refusals (`$728F`, 32 passes).
+            took = self._low_composure_turn(crew)
+            if took is not None:
+                return took
+            if duct_step is not None:
+                if any(                                             # $7337-$735B
+                    c is not crew and c.in_duct and c.room_id == next_room
+                    and c.health >= constants.CREW_INCAPACITATED_BELOW
+                    for c in self.state.crew.values()
+                ):
+                    crew.step_timer = constants.REFUSED_MOVE_TICKS
+                    return OrderOutcome.IN_TRANSIT
+            elif self._surfaced_slots_in(next_room) >= constants.DISPATCH_ROOM_FULL:
+                crew.step_timer = constants.REFUSED_MOVE_TICKS      # $728B/$728F
                 return OrderOutcome.IN_TRANSIT
             # **[C, D-083] the duct step.** A step between two rooms with no
             # door between them went through the ducts — the ROM's per-character
@@ -231,6 +243,9 @@ class OrderMixin(SimulationState):
             # commitment and the characterisation.
             if crew.step_timer > 0:                     # D-168: pumped, not
                 return OrderOutcome.IN_TRANSIT          #   self-decremented
+            took = self._low_composure_turn(crew)       # $5170 first (DISC-341)
+            if took is not None:
+                return took
             for g in opened:
                 g.is_open = True
             return OrderOutcome.COMPLETED
@@ -757,6 +772,9 @@ class OrderMixin(SimulationState):
         # when the countdown runs out, through `dispatch_char_action $7244`.
         if crew.step_timer > 0:
             return OrderOutcome.IN_TRANSIT
+        took = self._low_composure_turn(crew)           # $5170 first (DISC-341)
+        if took is not None:
+            return took
         if crew.in_duct:
             # **[C $7271-$72A2] DISC-340 - coming out.** A room already
             # holding 3 surfaced slots refuses the move (`$728F`, 32 passes);

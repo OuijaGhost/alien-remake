@@ -1124,8 +1124,12 @@ def test_leaving_the_ducts_steadies_and_a_shaken_crewman_cannot_enter() -> None:
     assert sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE)) is OrderOutcome.COMPLETED
     assert not ripley.in_duct and ripley.fear == 4
 
-    ripley.fear, ripley.step_timer = 0, 0
-    assert sim.effective_composure(ripley) < 2
+    # Effective composure 1 reaches `dispatch_char_action`, which refuses
+    # the entry at `$7366`; composure 0 would wander first (DISC-341).
+    ripley.fear, ripley.step_timer = 1, 0
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "mess"         # not with her (`$5252` would wander)
+    assert sim.effective_composure(ripley) == 1
     out = sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE))
     assert out is OrderOutcome.IN_TRANSIT and not ripley.in_duct
     assert ripley.step_timer == constants.REFUSED_MOVE_TICKS

@@ -484,13 +484,14 @@ def test_updated_is_still_winnable_with_the_breach_gates_on() -> None:
     function DISC-258's original test served for the un-gated question.
     """
     # **Seed 0 -> 3 (DISC-327), 3 -> 0 (DISC-330), 0 -> 11 (DISC-335).** Each
-    # Alien fix reroutes every seeded game. After DISC-335 (the hunt latch)
-    # the re-sweep finds 1 of 16 won with the gates on (seed 11; was 3).
+    # Alien fix reroutes every seeded game. After DISC-341 (broken crew wander
+    # instead of obeying) the re-sweep finds 3 of 16 won with the gates on
+    # (seeds 0, 13, 14).
     outcome, damage, ticks = winnability_sweep.play(
-        11, cap=6000, weapon_breach_gates=True,
+        13, cap=6000, weapon_breach_gates=True,
     )
     assert outcome == "won", (
-        f"seed 11 is a known-winnable UPDATED game (alien damage "
+        f"seed 13 is a known-winnable UPDATED game (alien damage "
         f"{damage}/{K.UPDATED_ALIEN_DAMAGE_TO_KILL}, phase after {ticks} "
         "ticks) - if this regresses, the retuned gate or "
         "UPDATED_ALIEN_DAMAGE_TO_KILL has moved without re-sweeping"
@@ -511,12 +512,12 @@ def test_turn_based_updated_is_winnable_at_its_own_ap_budget() -> None:
     """
     # **Seed 4 -> 11 (DISC-330), 11 -> 6 (DISC-335), 6 -> 15 (DISC-338).**
     # Each fix reroutes every seeded game; after DISC-338 the re-sweep at
-    # ap=5 finds 3 of 16 won (seeds 4, 11, 15).
+    # ap=5 finds 3 of 16 won (seeds 4, 11, 15); after DISC-341, seeds 8, 13, 14.
     outcome, damage, turns = winnability_sweep.play_turns(
-        15, K.UPDATED_TURN_ACTIONS_PER_TURN, weapon_breach_gates=True,
+        13, K.UPDATED_TURN_ACTIONS_PER_TURN, weapon_breach_gates=True,
     )
     assert outcome == "won", (
-        f"seed 15 at ap={K.UPDATED_TURN_ACTIONS_PER_TURN} is a known-winnable "
+        f"seed 13 at ap={K.UPDATED_TURN_ACTIONS_PER_TURN} is a known-winnable "
         f"turn-based UPDATED game (alien damage "
         f"{damage}/{K.UPDATED_ALIEN_DAMAGE_TO_KILL}, {turns} turns) - if "
         "this regresses, the AP-exemption for a gate-forced retreat or "

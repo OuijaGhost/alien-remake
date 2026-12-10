@@ -364,6 +364,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-338](#disc-338-a-death-is-mourned-when-a-witness-s-turn-starts-beside-the-body) | 2026-12-08 | a death is mourned when a witness's turn starts beside the body |
 | [DISC-339](#disc-339-the-android-acts-only-on-its-own-turn-reveal-re-arms-2-a-hit-50-a-wander-40) | 2026-12-08 | the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40 |
 | [DISC-340](#disc-340-a-refused-move-waits-32-passes-leaving-the-ducts-steadies-entering-needs-composure-2) | 2026-12-08 | a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2 |
+| [DISC-341](#disc-341-a-broken-crew-member-s-order-gives-way-to-the-composure-gate-and-a-full-room-makes-a-move-wait-32) | 2026-12-08 | a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16795,3 +16796,41 @@ where the ROM reads `$6571` cached at the end of the last turn.
 **Measured:** suite passes; winnability ORIGINAL 12/16, UPDATED gated 3/16,
 turn-based 3/16 (seeds 1, 11, 15; the pin, seed 15, holds). Idle gate
 unchanged.
+
+## DISC-341 - a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32
+
+**Found:** 2026-12-08 by the oracle investigation (`lowcomp-order-moves-then-wanders`,
+`crowd-wait-reload-32`, `in-duct-broken-crew-branch-missing`: each split its
+two verifiers, and in each the oracle-lens verifier reproduced it with its own
+probe, `Archive/oracle-probes/verify-*`); fixed 2026-12-09.
+
+**What the original does.** An order is carried out when the character's
+countdown runs out, through `resolve_char_move $5156`: the composure gate
+(`$5170 LDA $6571,Y / CMP #$02`) comes before `dispatch_char_action`.
+
+* On the surface, effective composure 0 (or 1 with the surfaced Alien in the
+  room, `$5252`): `char_wander` takes the turn and drops the order (`$5205`) -
+  the crew member never reaches the ordered room.
+* In the ducts (`$517A BNE $5182`): grille gone (`$8676` = 0) - climb out now
+  through the surface dispatch (`$518B-$51A5`, then the room count `$7271` and
+  `$729C` +1), order dropped, countdown 40; grille in place and composure 0 -
+  wait 40 keeping the order (`$51B0-$51BF`), which loops while it stays
+  shaken; grille in place and composure 1 - remove the grille
+  (`$51C2-$51DC` -> `sub_char_special $8749` -> `$8763`), drop the order
+  (`$8779`), countdown 0.
+* An ordered move into a room already holding 3 surfaced slots is refused
+  with `$728F LDA #$20 / STA $64EE,Y` - it is tried again 32 passes later, not
+  every pass; a duct step is refused when another crew member with health >= 2
+  is already in the ducting there (`$7337-$735B`).
+
+**Action:** `Simulation._low_composure_turn` runs where MOVE TO, REMOVE
+GRILLE and the grille crossing are carried out; MOVE TO uses the ROM's room
+count (`_surfaced_slots_in`) and `REFUSED_MOVE_TICKS`; `_apply_panic_wander`
+re-dispatches a remembered target for every due character before the
+composure gate (`$515B`). Not modelled: the `$650C` = 2 case in the ducts with
+the Alien at the same place (`[?]` in code; the order goes ahead).
+
+**Measured:** suite passes. Winnability falls, as it should if the bot's
+orders to broken crew no longer land: ORIGINAL 12 -> 7 of 16, UPDATED gated
+3/16 (seeds 0, 13, 14), turn-based 3/16 (8, 13, 14); the pins moved to 13 and
+13. Idle gate unchanged (idle crew take no turns).

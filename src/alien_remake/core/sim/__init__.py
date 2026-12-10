@@ -736,12 +736,14 @@ class Simulation(OrderMixin, SpecialsMixin):
         if alien is None or not alien.alive:
             return
         for crew in self.state.crew.values():
-            if not crew.alive or not crew.awake or crew.in_duct:
-                continue                                          # $517A
-            if crew.room_id is None:
+            if not crew.alive or not crew.awake or crew.room_id is None:
                 continue
             if crew.id == self.state.android_id:
                 continue      # $5168 CPY $64C3: the android's turn is $5265 (DISC-339)
+            if self._turn_due(crew):
+                self._redispatch_wander(crew)                     # $515B (DISC-340)
+            if crew.in_duct:
+                continue                                          # $517A
             # **[C $5170] D-151** — this gate reads `$6571`, the EFFECTIVE
             # composure (base + companion support), not the bare base.
             composure = self.effective_composure(crew)
@@ -749,7 +751,6 @@ class Simulation(OrderMixin, SpecialsMixin):
                 continue                                           # $5170
             if not self._turn_due(crew):
                 continue  # only on this character's own turn
-            self._redispatch_wander(crew)                         # $515B (DISC-340)
             alien_surfaced_here = (
                 not alien.in_duct
                 and alien.room_id is not None
@@ -786,14 +787,69 @@ class Simulation(OrderMixin, SpecialsMixin):
         )
 
     def _dispatch_wander(self, crew: CrewMember) -> None:
-        """`dispatch_char_action $7244` for a wander's surface target."""
+        """`dispatch_char_action $7244` for a remembered surface target."""
         target = crew.wander_target
         if target is None or crew.room_id is None:
             return
         if self._surfaced_slots_in(target) >= constants.DISPATCH_ROOM_FULL:
             crew.step_timer = constants.REFUSED_MOVE_TICKS      # $728F, no move
             return
+        if crew.in_duct:                                        # $7297-$72A2
+            crew.in_duct = False
+            crew.fear += 1
         crew.room_id = target            # $72B0 - a no-op when it self-refers
+
+    def _low_composure_turn(self, crew: CrewMember) -> OrderOutcome | None:
+        """`resolve_char_move`'s composure gate, **before** the order is
+        carried out - **[C $5170-$51DC, $5252] DISC-341.**
+
+        Returns None when the order goes ahead (effective composure >= 2, or
+        composure 1 on the surface without the Alien there), else the order's
+        outcome now that the gate has taken the turn:
+
+        * on the surface, composure 0 (or 1 with the surfaced Alien in the
+          room): `char_wander` takes the turn (`_apply_panic_wander`) and the
+          order is dropped (`$5205`);
+        * in the ducts (`$517A BNE $5182`), grille gone (`$8676` = 0): climb
+          out now through the surface dispatch (`$518B-$51A5`, then `$7271`
+          and `$729C`), order dropped, countdown 40, the room remembered;
+        * in the ducts, grille in place, composure 0: wait 40 and keep the
+          order (`$51B0-$51BF`) - which loops while it stays shaken;
+        * in the ducts, grille in place, composure 1: remove the grille
+          (`$51C2-$51DC` -> `sub_char_special $8749` -> `$8763`), drop the
+          order (`$8779`), countdown left at 0.
+        """
+        if crew.id == self.state.android_id:
+            return None                                         # $5168 -> $5265
+        effective = self.effective_composure(crew)
+        if effective >= constants.PANIC_WANDER_MAX_COMPOSURE:
+            return None                                         # $5170 BCS
+        alien = self.state.alien
+        if not crew.in_duct:
+            if effective == constants.FEAR_MIN:
+                return OrderOutcome.BLOCKED                     # $51E7-$5203
+            alien_here = (alien is not None and alien.alive and not alien.in_duct
+                          and alien.room_id == crew.room_id)
+            return OrderOutcome.BLOCKED if alien_here else None  # $5252
+        grille = next((g for g in self.ship.grilles if g.room_id == crew.room_id), None)
+        if grille is None or grille.is_open:                    # $5186 BEQ $518B
+            self._orders = deque(o for o in self._orders if o.crew_id != crew.id)
+            crew.step_timer = constants.PANIC_WANDER_TICKS
+            crew.wander_target, crew.wander_pending = crew.room_id, True
+            self._dispatch_wander(crew)
+            return OrderOutcome.BLOCKED
+        if effective == constants.FEAR_MIN:
+            crew.step_timer = constants.PANIC_WANDER_TICKS      # $51B0-$51BF
+            return OrderOutcome.IN_TRANSIT
+        if alien is not None and alien.in_duct and alien.room_id == crew.room_id:
+            # [?] `$51C7-$51CD`: `$650C` = 2 when the Alien is in the ducts at
+            # the same place; that `sub_char_special` path is unmeasured, so
+            # the order goes ahead as given.
+            return None
+        grille.is_open = True                                   # $8763
+        self._orders = deque(o for o in self._orders if o.crew_id != crew.id)
+        crew.step_timer = 0                                     # $8779
+        return OrderOutcome.BLOCKED
 
     def _redispatch_wander(self, crew: CrewMember) -> None:
         """`$515B-$5165`: a turn that finds `$64C4` set re-dispatches the
