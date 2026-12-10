@@ -40,7 +40,7 @@ remake = ["pygame-ce>=2.5", "numpy>=1.26"]
 # clone could not run its own test suite without them and nothing said so - the
 # same class of omission as numpy above, found the same way, by installing into
 # a clean environment and watching it fail.
-dev = ["pytest>=8", "mypy>=1.8"]
+dev = ["pytest>=8", "pytest-xdist>=3", "mypy>=1.8"]
 
 [project.scripts]
 alientools = "alientools.cli:main"
