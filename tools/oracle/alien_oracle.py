@@ -23,6 +23,13 @@ Original traces are cached under `out/oracle/` (git-ignored): a 4000-pass run
 takes about a minute, and every question after the first reuses it. The
 cache file name carries `oracle_rev()`, a hash of the emulator and the
 snapshot, so a change to either starts a fresh set instead of mixing them.
+
+Instrumentation must not move the run. A c64oracle watch on a hot PC does:
+one on the delay loop `$7562` changes the cycle count from pass 11, and so the
+`$A2` the RNG mixes. The recorder's own watches (`$719D`, `$888F`, `$88A7`,
+`$71AC`, `$710E`) are once per pass or once per call and leave 1500 passes of
+k=0 cycle-identical (`Archive/oracle-probes/infra/watch_perturbation.py`).
+Probes that add other watches should check the same before comparing runs.
 """
 
 from __future__ import annotations
