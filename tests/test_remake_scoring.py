@@ -25,9 +25,14 @@ def _member(cid: str, health: int, fear: int = 4) -> CrewMember:
 
 
 def _scuttled(*crew: CrewMember) -> GameState:
-    """`$64CF` set and the Alien not dead: base 5 (`$60DF`), no ship term."""
+    """`$64CF` set, the crew escaped aboard the launched NARCISSUS and the Alien
+    left behind: base 5 (`$60DF`), no ship term. (Crew not aboard would be
+    zeroed by `draw_ending_survivors $62EA` - DISC-352.)"""
+    for c in crew:
+        c.room_id = "narcissus"
     return GameState(phase=GamePhase.WON, crew={c.id: c for c in crew},
-                     ship_destructing=True)
+                     ship_destructing=True, narcissus_launched=True,
+                     alien=Alien(room_id="mess"))
 
 
 def test_constants_cite_the_rom() -> None:
@@ -120,7 +125,10 @@ def test_the_ship_term_is_skipped_while_the_ship_flag_is_set() -> None:
     crew = _member("a", health=5)
     scuttled = _alien_dead_unscuttled({"r": 4}, crew)
     scuttled.ship_destructing = True
+    scuttled.narcissus_launched = True
+    crew.room_id = "narcissus"            # aboard, or $62EA zeroes them
     assert competence_rating(scuttled) == 5 + 5
+    crew.room_id = "A"
     assert competence_rating(_alien_dead_unscuttled({"r": 4}, crew)) == 5 + 5 + (70 - 4)
 
 
@@ -151,3 +159,22 @@ def test_no_survivors_seeds_120_which_clamps_to_zero() -> None:
     assert SCORE_EGGS_UNLEASHED >= 101
     st = GameState(phase=GamePhase.WON, crew={"a": _member("a", health=0)})
     assert competence_rating(st) == 0
+
+
+def test_crew_left_on_a_destroyed_ship_do_not_survive() -> None:
+    """**[C $62EA-$630D] DISC-352.** With `$64CF` set (and no android still up
+    elsewhere), `draw_ending_survivors` zeroes the health of everyone not
+    aboard a launched NARCISSUS before the survivors are counted."""
+    aboard, left = _member("a", health=6), _member("b", health=6)
+    state = _scuttled(aboard)
+    state.crew["b"] = left                # still in room "A"
+    assert competence_rating(state) == 5 + 5
+
+
+def test_without_a_launch_the_alien_kills_everyone() -> None:
+    """**[C $612E-$614D] DISC-352.** On the base-120 path every non-android
+    slot in the Alien's room - or every one, if nothing launched - is zeroed;
+    the score clamps to 0 anyway, but the end screen reads the same cells."""
+    st = GameState(phase=GamePhase.WON, crew={"a": _member("a", health=6)},
+                   alien=Alien(room_id="mess"))
+    assert scoring._select_outcome(st)[2]["a"] == 0

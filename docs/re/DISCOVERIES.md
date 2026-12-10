@@ -375,6 +375,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-349](#disc-349-venting-the-alien-is-not-a-win-it-comes-back-a-survived-vent-leaves-it-in-the-lock-the-vent-runs-on-6517-passes) | 2026-12-08 | venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes |
 | [DISC-350](#disc-350-mother-refuses-launch-while-the-alien-is-in-the-narcissus) | 2026-12-08 | MOTHER refuses launch while the Alien is in the NARCISSUS |
 | [DISC-351](#disc-351-the-rating-s-base-follows-the-alien-s-wound-cell-and-64cf-a-hull-breach-rates-05) | 2026-12-08 | the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05 |
+| [DISC-352](#disc-352-before-counting-survivors-the-ending-zeroes-everyone-left-behind) | 2026-12-10 | before counting survivors the ending zeroes everyone left behind |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17145,3 +17146,31 @@ unscuttled launch 25 for what the original rates 00.
 `$60A9-$611C` (a remake kill below 50 wounds - UPDATED's lower threshold -
 still counts as dead); the ship term is gated on the flag. The scoring tests
 are rebased on these rules.
+
+## DISC-352 - before counting survivors the ending zeroes everyone left behind
+
+**Found:** 2026-12-10, box E7, by `tools/diff_rating.py` (new): 4000 generated
+endings, the original's `select_outcome $60A9` called in the oracle with
+`delay` short-cut, stopped at `$628D` once `$6411` is final.
+
+**What the original does.** `select_outcome` rewrites crew health before the
+survivor count (`$61A5-$6217`) reads it:
+* `$64CF` set and the android not still up elsewhere: `draw_ending_survivors
+  $62EA` sets health 0 for every slot 1-7 not aboard a launched NARCISSUS
+  (`$62F7-$6310`: `$7935,Y` = `$22` and `$64E3`). Crew left on a scuttled
+  ship do not survive it.
+* On the base-120 path (`$611C`, also taken when the Alien is aboard the
+  launched NARCISSUS, `$60FE-$6108`): every slot but the android's in the
+  Alien's room is zeroed, and every one at all if nothing launched
+  (`$612E-$614D`).
+
+**What the remake did.** It counted every crew member at their own health.
+First diff run (after DISC-351): 818 of 4000 endings differed.
+
+**Action:** `scoring._select_outcome` ports `$60A9-$614D` (base, ship flag,
+rewritten health) and `competence_rating` counts that health. Not changed:
+the end screen's own survivor list.
+
+**Measured:** `diff_rating`: 0 of 4000 differ (mutant "no health rewrite":
+818). `tools/diff_pool.py` now sorts differing cases by their JSON form, so
+any case shape works.

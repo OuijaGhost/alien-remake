@@ -106,68 +106,80 @@ def _damage_score(state: GameState) -> int | None:
     return total
 
 
-def _ship_flag(state: GameState) -> bool:
-    """`$64CF` as `select_outcome` sees it - **DISC-351.**
+def _select_outcome(state: GameState) -> tuple[int, bool, dict[str, int]]:
+    """`select_outcome $60A9-$614D`, literally - **DISC-351/DISC-352.**
 
-    Set by SCUTTLE and by `hull_breach` (`$5DC6`); `draw_ending_survivor`
-    clears it (`$62D8`) when the android is still up (health >= 2) and not
-    aboard the NARCISSUS (`$22`)."""
-    from . import constants
-    from .gamedata_snapshot import ROOM_SLUGS
+    Returns (base, ship flag `$64CF` as left for `$6229`, health per crew id as
+    the survivor count then reads it). The ROM rewrites health on the way:
 
-    flag = state.ship_destructing
-    android = state.crew.get(state.android_id or "")
-    if (android is not None
-            and android.health >= constants.CREW_INCAPACITATED_BELOW
-            and android.room_id != ROOM_SLUGS[0x22]):
-        flag = False                                         # $62D8
-    return flag
-
-
-def _base_score(state: GameState) -> int:
-    """`$6411`'s seed - **[C $60A9-$611C] DISC-351.**
-
-    `$60D8 LDA $7D45 / CMP #$32`: the Alien's wounds at 50 or more give 5
-    (THE ALIEN IS DEAD). Otherwise `$60F9`: with `$64CF` clear, 120 (THE ALIEN
-    AND ITS EGGS ARE UNLEASHED, clamped to 0 at `$621D`); with it set, 120 if
-    the Alien is aboard the NARCISSUS and it launched (`$64E3`), else 5. A
-    remake kill below 50 wounds (UPDATED's lower threshold) counts as dead.
+    * `$60AE` `$64CF` set: if the android is up (health >= 2) and not aboard
+      the NARCISSUS (`$22`), `draw_ending_survivor` clears `$64CF` (`$62D8`);
+      otherwise `draw_ending_survivors $62EA` sets health 0 for every slot
+      1-7 not aboard a launched NARCISSUS (`$62F9-$630D`, `$64E3`).
+    * `$60D8 CMP #$32`: the Alien's wound cell at 50+ -> base 5.
+    * `$60F9`: `$64CF` clear, or the Alien aboard a launched NARCISSUS
+      (`$60FE-$6108`) -> `$611C` base 120, and every slot but the android's
+      in the Alien's room, or every one at all without a launch, gets health
+      0 (`$612E-$614D`); else base 5.
     """
     from . import constants
     from .gamedata_snapshot import ROOM_SLUGS
 
+    narcissus = ROOM_SLUGS[0x22]
+    launched = state.narcissus_launched
+    health = {c.id: c.health for c in state.crew.values()}
+    flag = state.ship_destructing
+    if flag:
+        android = state.crew.get(state.android_id or "")
+        if (android is not None and android.health >= constants.CREW_INCAPACITATED_BELOW
+                and android.room_id != narcissus):
+            flag = False                                          # $62D8
+        else:
+            for c in state.crew.values():                         # $62F7-$6310
+                if not (c.room_id == narcissus and launched):
+                    health[c.id] = 0
     alien = state.alien
     if alien is not None and (alien.damage >= constants.ALIEN_DAMAGE_TO_KILL
                               or not alien.alive):
-        return SCORE_ALIEN_DEAD                              # $60DF
-    if not _ship_flag(state):
-        return SCORE_EGGS_UNLEASHED                          # $611C
-    if (alien is not None and alien.room_id == ROOM_SLUGS[0x22]
-            and state.narcissus_launched):
-        return SCORE_EGGS_UNLEASHED
-    return SCORE_ALIEN_DEAD                                  # $60DF
+        return SCORE_ALIEN_DEAD, flag, health                     # $60DF
+    aboard = alien is not None and alien.room_id == narcissus and launched
+    if flag and not aboard:
+        return SCORE_ALIEN_DEAD, flag, health                     # $60DF
+    for c in state.crew.values():                                 # $612E-$614D
+        if c.id == state.android_id:
+            continue
+        if alien is not None and c.room_id == alien.room_id:
+            health[c.id] = 0                                      # $613D
+        elif not launched:
+            health[c.id] = 0
+    return SCORE_EGGS_UNLEASHED, flag, health                     # $611C
+
+
+def _base_score(state: GameState) -> int:
+    """`$6411`'s seed (see `_select_outcome`)."""
+    return _select_outcome(state)[0]
 
 
 def competence_rating(state: GameState) -> int:
     """The two-digit COMPETENCE RATING the ending screen prints (0-99)."""
     from . import constants
 
-    score = _base_score(state)
+    score, ship_flag, health = _select_outcome(state)
     for crew in state.crew.values():
         # [C $61A5] D-080: the ANDROID is skipped before the health test — it
         # never counts as a survivor for the rating, however well it did.
         if crew.id == state.android_id:
             continue
-        if crew.health < constants.CREW_INCAPACITATED_BELOW:
+        if health[crew.id] < constants.CREW_INCAPACITATED_BELOW:
             continue                      # $61B0 CMP #$02 / BCC -> skip
         score += SURVIVOR_POINTS
-        if crew.health >= constants.HEALTH_OK_AT_LEAST:
+        if health[crew.id] >= constants.HEALTH_OK_AT_LEAST:
             score += UNWOUNDED_BONUS      # $61C6
         if crew.is_insane:
             score -= INSANE_PENALTY       # $61F6
     if score >= SCORE_OVERFLOW_AT:
         return 0                          # $6221
-    if not _ship_flag(state):             # `$6229`: the `$64CF == 0` gate (DISC-351)
+    if not ship_flag:                     # `$6229`: the `$64CF == 0` gate (DISC-351)
         damage = _damage_score(state)
         if damage is not None:
             score += DAMAGE_BUDGET - damage

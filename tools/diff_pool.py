@@ -60,7 +60,8 @@ def run(module: str, grid: str, workers: int, mutant: str | None) -> dict[str, A
             parts = [f.result() for f in futs]
     n = sum(p[1] for p in parts)
     assert n == total, f"workers checked {n} cases, the stream has {total}"
-    bad = sorted((b for p in parts for b in p[2]), key=lambda b: b["case"])
+    bad = sorted((b for p in parts for b in p[2]),
+                 key=lambda b: json.dumps(b["case"], sort_keys=True))
     return {"module": module, "grid": grid, "mutant": mutant, "workers": workers,
             "cases": n, "differs": len(bad), "seconds": round(time.time() - t0, 1),
             "bad": bad}
