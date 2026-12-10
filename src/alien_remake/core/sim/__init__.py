@@ -1221,9 +1221,11 @@ class Simulation(OrderMixin, SpecialsMixin):
         #      `mainloop_sub_5684` does `INC $64CE / BNE rts`, so it acts once
         #      every 256 passes, then walks the three fire rooms and adds a
         #      point of damage to any whose alarm is still lit.
+        # DISC-354: on the pass `$64CE` wraps, not every 256th tick from 0.
+        self.state.fire_counter = (self.state.fire_counter + 1) & 0xFF
         if (
             self.state.phase is GamePhase.RUNNING
-            and self.state.tick % constants.FIRE_SPREAD_EVERY_TICKS == 0
+            and self.state.fire_counter == 0
         ):
             for index in constants.FIRE_ROOM_INDICES:
                 room = gamedata_snapshot.ROOM_SLUGS[index]

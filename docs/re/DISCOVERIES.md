@@ -377,6 +377,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-351](#disc-351-the-rating-s-base-follows-the-alien-s-wound-cell-and-64cf-a-hull-breach-rates-05) | 2026-12-08 | the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05 |
 | [DISC-352](#disc-352-before-counting-survivors-the-ending-zeroes-everyone-left-behind) | 2026-12-10 | before counting survivors the ending zeroes everyone left behind |
 | [DISC-353](#disc-353-catching-jones-matches-the-original-exactly-verified-no-change) | 2026-12-10 | catching Jones matches the original exactly (verified, no change) |
+| [DISC-354](#disc-354-the-engine-fire-burns-on-the-pass-its-counter-wraps) | 2026-12-08 | the engine fire burns on the pass its counter wraps |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17189,3 +17190,16 @@ ORIGINAL profile's CLASSIC catch mode models (`options.py`, `"jones":
 "classic"`); PATIENT stays UPDATED's documented departure (DISC-262). Not
 modelled: the box branch's `$87E7 STA $650B` (the Jones tracker reading
 `$6570`, see DISC-348).
+
+## DISC-354 - the engine fire burns on the pass its counter wraps
+
+**Found:** 2026-12-08 by the oracle investigation (`fire-burn-phase-off-by-one`); fixed 2026-12-10.
+
+`mainloop_sub_5684` (`$71A6`, once per pass) does `INC $64CE / BNE rts`, then
+walks the three fire rooms and adds a point of damage where the alarm is lit.
+New-game init zeroes `$64CE` (the `$65A9` wipe), so the burns fall on passes
+256, 512, ...; a pass that ends early through `draw_map_enter_loop` skips the
+increment (DISC-331, not modelled). The remake burned on `tick % 256 == 0`,
+i.e. on the first pass and then 257, 513, ... **Action:** `GameState.fire_counter`
+(`$64CE`), stepped each pass; the burn runs when it wraps. New test pins
+pass 256.

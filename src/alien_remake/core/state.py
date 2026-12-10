@@ -127,6 +127,10 @@ class GameState:
     #: there start a turn (`$48BA`), and a surfaced actor in such a room
     #: gets +1 effective composure (`$4856-$4870`).
     tracker_readings: list[tuple[str, bool]] = field(default_factory=list)
+    #: **[C $64CE] the engine-fire counter (DISC-354).** `mainloop_sub_5684`
+    #: does `INC $64CE / BNE rts`: the fire burns on the pass it wraps to 0.
+    #: New-game init zeroes it (`$65A9`), so the first burn is pass 256.
+    fire_counter: int = 0
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the

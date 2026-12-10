@@ -1863,3 +1863,23 @@ def test_the_heartbeat_loop_is_not_restarted_when_the_rate_is_unchanged() -> Non
             type(r)._heartbeat_sound = original  # type: ignore[assignment]
     finally:
         r.close()
+
+
+def test_the_engine_fire_burns_when_its_counter_wraps() -> None:
+    """**[C $5684] DISC-354.** `INC $64CE / BNE rts`: from new-game init (0)
+    the first burn is on pass 256, not on the first pass."""
+    import random
+
+    from alien_remake.core import constants, gamedata_snapshot
+    from alien_remake.core.sim import Simulation
+
+    sim = Simulation(rng=random.Random(0))
+    sim.state.alien = None
+    room = gamedata_snapshot.ROOM_SLUGS[constants.FIRE_ROOM_INDICES[0]]
+    sim.state.room_alarm[room] = True
+    before = sim.state.room_damage.get(room, 0)
+    for _ in range(255):
+        sim.advance()
+    assert sim.state.room_damage.get(room, 0) == before
+    sim.advance()
+    assert sim.state.room_damage.get(room, 0) == before + 1
