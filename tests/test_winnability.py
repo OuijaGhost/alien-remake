@@ -61,6 +61,7 @@ def test_a_room_pushed_past_twenty_is_permanently_safe() -> None:
     ship = _line_ship()
     state = GameState(crew={})
     sim = Simulation(state=state, ship=ship)
+    state.alien = None        # DISC-336: no corrosion in A or B during the test
 
     state.room_damage["A"] = K.HULL_BREACH_THRESHOLD + 5      # overshot
     state.room_damage["B"] = K.HULL_BREACH_THRESHOLD - 1      # one short
@@ -451,7 +452,8 @@ def test_a_hull_breach_incapacitates_the_whole_crew() -> None:
     sim.rng = random.Random(0)
     assert any(c.health > 1 for c in sim.state.crew.values() if c.alive)
 
-    room = next(iter(sim.ship.rooms))
+    assert sim.state.alien is not None
+    room = next(r for r in sim.ship.rooms if r != sim.state.alien.room_id)  # DISC-336: not the Alien's room, which it corrodes this pass
     sim.state.room_damage[room] = K.HULL_BREACH_THRESHOLD
     sim.advance()
 

@@ -125,7 +125,8 @@ def test_damage_and_fire_are_recorded_where_they_happen(tmp_path) -> None:
     """The shape of the report a player's description has to be checked against."""
     journal = _recording(tmp_path)
     sim = Simulation(rng=random.Random(3))
-    room = next(iter(sim.ship.rooms))
+    assert sim.state.alien is not None
+    room = next(r for r in sim.ship.rooms if r != sim.state.alien.room_id)  # DISC-336: not the Alien's room, which it corrodes this pass
     sim.state.room_damage[room] = 99
     sim.state.room_fire[room] = 4
     sim.advance()

@@ -383,7 +383,16 @@ ROOM_DAMAGE_ALIEN_PER_ACTION = 1  # [C $8ED0] INC $653F,X for the Alien's room
 #: fidelity correction to the base rate, not an added rule — via
 #: `Alien.corrode_credit`'s accumulator (see its own comment) so it needs no
 #: RNG (ORIGINAL's other seeded rolls are untouched).
-ALIEN_CORRODE_RATE = 0.71
+#:
+#: **DISC-336 - back to the ROM's literal 1.0, by measurement.** The ~1.4x
+#: gap came from where the remake corroded, not how often: it spent `$6563`
+#: on its next action, after landing the next move, and counted per *room
+#: change* while it also changed rooms too often. With the flag spent in its
+#: own pass (`advance_alien`) the oracle gate measures 1.31 room damage per
+#: 1000 passes at 1.0 against the original's 1.42 (16 + 16 runs, inside the
+#: spread), and 0.86 at 0.71. The accumulator stays: UPDATED still throttles
+#: through it.
+ALIEN_CORRODE_RATE = 1.0
 #: **DEC-044, UPDATED only — independent of `ALIEN_CORRODE_RATE`, not
 #: layered on top of it.** `1/6` reproduces DEC-044's original "once every
 #: 6 corrode-eligible actions" throttle exactly (6 * 1/6 = 1.0 credit), so

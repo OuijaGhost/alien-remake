@@ -359,6 +359,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-333](#disc-333-meeting-the-selected-character-gives-the-alien-a-20-pass-timer) | 2026-12-08 | meeting the selected character gives the Alien a 20-pass timer |
 | [DISC-334](#disc-334-a-duct-choice-is-re-decided-while-crew-are-with-the-alien-8c72-jmp-89b4) | 2026-12-08 | a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`) |
 | [DISC-335](#disc-335-the-hunt-latch-is-set-only-by-a-crew-hit-and-it-holds-until-a-hunting-move) | 2026-12-08 | the hunt latch is set only by a crew hit, and it holds until a hunting move |
+| [DISC-336](#disc-336-the-alien-corrodes-the-room-it-lingers-in-in-the-same-pass-the-rate-is-the-rom-s-1-0) | 2026-12-08 | the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16612,3 +16613,36 @@ these latch rules) to 63, all the unreachable NARCISSUS-grille-0 state; the
 Winnability re-swept: ORIGINAL 12/16, UPDATED with the gates 3 -> 1 (seed 11),
 turn-based UPDATED at ap=5 3 -> 2 (seeds 6, 15); the pins moved to 11 and 6.
 UPDATED is now far under DEC-044's band - box Z3, the owner's call.
+
+## DISC-336 - the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0
+
+**Found:** 2026-12-08 by the oracle investigation
+(`alien-corrode-one-action-late-wrong-room`, `alien-corrode-rate-is-1-not-0p71`,
+`alien-corrode-rate-is-1`); fixed 2026-12-09.
+
+**What the original does.** In one `alien_tick` pass: `$8AE6 STY $6563`
+clears the flag, `$8AFE`/`$8B03-$8B13` raise it when the Alien is on the
+surface and its target is the room it stands in, the crossing `$8B5D` runs,
+and `JMP alien_ai_dispatch` reaches `$89B1 JSR guard_6562` - `$6562` clear,
+`$6501` clear (after the crossing), `$6563` set - and `$8ED0 INC $653F,X` with
+X = `$7935`. No counter, no RNG; a set hunt latch skips the guard (`$89AC`).
+Measured: 105 of 105 INCs in the same pass as `$8B13`, on that room.
+
+**What the remake did.** It kept the flag and spent it at the top of the next
+action, after landing the next move: 41 of 97 corrosions hit the room it had
+just moved into. And per DISC-325/DEC-046 it scaled the rate to 0.71 to match
+a live "per surface room-change" measurement - which mixed the corrosion rule
+with the remake's own excess room changes.
+
+**Action:** `core/alien.py` `advance_alien` raises `$6563` and runs
+`guard_6562` in the same ordinary-turn pass, after the crossing and before
+the next move is chosen; `constants.ALIEN_CORRODE_RATE` = 1.0 (the accumulator
+stays, UPDATED still throttles through it). Four tests that set a room to
+exactly 20 or 99 and then advanced now pick a room the Alien is not standing
+in (or remove the Alien), since it corrodes its own room on that pass.
+
+**Measured** (gate, 16 + 16 runs, `room_damage_per_1000` added to the gate):
+original 1.42 +- 0.25, remake at 1.0 1.31 +- 0.31 (inside the spread), at 0.71
+0.86. Winnability unchanged (ORIGINAL 12/16, UPDATED gated 1/16, turn-based
+2/16). This reverses DEC-046's calibration on the evidence DEC-046 asked for;
+the owner may still prefer the old feel for UPDATED, which is untouched.

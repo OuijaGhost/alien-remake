@@ -276,9 +276,9 @@ class Alien:
     # Set to the room whose grille it has just torn open ([C $8B84], P-6), for
     # the renderer's "GRILLE BURSTS OPEN" message; cleared once shown.
     burst_grille_room: str | None = None
-    #: The ROM's `$6563`. Corrosion at the top of a dispatch reads the flag the
-    #: *previous* dispatch left set, because `$89B1 JSR guard_6562` runs before
-    #: the move logic while `$8AE4`/`$8B13` run after it.
+    #: The ROM's `$6563`: raised at `$8B13` when the Alien lingered, and spent
+    #: by `guard_6562` in the same pass (DISC-336) - `alien_tick` runs
+    #: `$8AE6-$8B13` before it jumps to `alien_ai_dispatch`.
     corrode_pending: bool = False
     #: **The ROM's `$64B4` - the hunt latch (DISC-335).** Written in two places
     #: only: `$4CB8` sets it when the hunt roll after a crew hit lands
@@ -830,18 +830,6 @@ def advance_alien(
     # `$72F1` gate (the grille-burst path below included).
     alien.dispatched = True
     # Land whatever move was in flight (`alien_arrive $5B56`).
-    # `$8B03 LDA $7935 / CMP $64E6 / BEQ $8B13 INC $6563` - the corrosion flag
-    # rises only when the Alien's room equals its **destination**, i.e. it did
-    # not move this dispatch. Moving in does not corrode; lingering does.
-    # `$89B1 JSR guard_6562` runs at the top of the dispatch, so corrosion is
-    # decided by the flag the previous pass left behind, not by this one.
-    # `guard_6562 ($8EBD)`'s three gates, in the ROM's own order: no attack
-    # sequence on screen, not hunting, and `$6563` set by the previous pass.
-    corrode = (
-        alien.corrode_pending
-        and not alien.attack_sequence      # `$8EBD LDA $6562 / BNE rts`
-        and not alien.hunting              # `$89AF LDX $64B4 / BNE`
-    )
     arrived = alien.dest_id is None or alien.dest_id == alien.room_id
     # The duct state this move lands in (`$64E6` bit 7); a held position
     # (no target) keeps the current one.
@@ -849,12 +837,11 @@ def advance_alien(
     if alien.dest_id is not None:
         alien.room_id = alien.dest_id
     alien.dest_id = None
-    # `$8AFE LDA $6501 / BNE $8B16`: no corrosion while still in the ducting
-    # (the pre-crossing flag).
-    if corrode and not alien.in_duct:
-        _corrode(state, alien, corrode_rate)
-    # `$8AE4`: `STY $6563` clears the flag, then `$8B13 INC $6563` re-raises it
-    # only when `$7935 == $64E6` - the Alien sat still rather than moving in.
+    # **[C $8AE6-$8B13] the corrosion flag `$6563`, raised and spent in ONE
+    # pass (DISC-336).** `$8AE6 STY $6563` clears it; `$8AFE LDA $6501 / BNE`
+    # (still in the ducting) and `$8B03 LDA $7935 / CMP $64E6 / BEQ $8B13 INC
+    # $6563` raise it only when the Alien's target was the room it stands in -
+    # it lingered rather than moved. Moving in does not corrode; lingering does.
     alien.corrode_pending = arrived and not alien.in_duct
     # **[C $8B5D] DISC-327 - the duct crossing lands here, on arrival.**
     #
@@ -873,6 +860,22 @@ def advance_alien(
             alien.dest_in_duct = lands_in_duct
             return
         alien.in_duct = lands_in_duct
+    # **[C $89A9-$89B1, $8EBD-$8ED0] DISC-336 - `alien_ai_dispatch` corrodes
+    # the room the Alien is in, this pass, before it picks the next move.**
+    #
+    #     89AC  LDX $64B4 / BNE $89B4   ; hunting: no guard at all
+    #     89B1  JSR guard_6562
+    #     8EBD  LDA $6562 / BNE rts     ; attack sequence up
+    #     8EC3  LDA $6501 / BNE rts     ; in the ducting (after the crossing)
+    #     8EC9  LDA $6563 / BEQ rts     ; lingered this pass
+    #     8ED0  INC $653F,X             ; X = $7935
+    #
+    # Measured: 105 of 105 `$8ED0` INCs in the same pass as `$8B13`, on the
+    # room the flag was raised in. The remake used to spend the flag on its
+    # NEXT action, after landing the next move: 41 of 97 landed elsewhere.
+    if (alien.corrode_pending and not alien.hunting
+            and not alien.attack_sequence and not alien.in_duct):
+        _corrode(state, alien, corrode_rate)
     begin_alien_action(ship, alien, rng, state)          # with the `$8C6B` re-decide
     return
 

@@ -382,7 +382,7 @@ def alien_stats(traces: list[dict[str, Any]], timer_bias: int = 0) -> dict[str, 
     """Summary of the Alien over a set of traces. `timer_bias` is added to a
     reloaded timer value before it is tallied (0 unless one side is sampled at
     a different point of its pass)."""
-    passes = moves = wounds = jones = 0
+    passes = moves = wounds = jones = corrode = 0
     ctx_passes: Counter[str] = Counter()
     reloads: dict[str, Counter[int]] = defaultdict(Counter)
     kinds: Counter[str] = Counter()
@@ -393,6 +393,7 @@ def alien_stats(traces: list[dict[str, Any]], timer_bias: int = 0) -> dict[str, 
             moves += (a["loc"][0] & 0x7F) != (b["loc"][0] & 0x7F)
             wounds += sum(max(0, x - y) for x, y in zip(a["hp"][1:8], b["hp"][1:8]))
             jones += a["jones"][0] != b["jones"][0]
+            corrode += max(0, sum(b["dmg"]) - sum(a["dmg"]))
         for i, p in enumerate(rows):
             here = sum(1 for s in range(1, 8)
                        if p["loc"][s] == (p["loc"][0] & 0x7F) and p["hp"][s] >= 2)
@@ -414,6 +415,7 @@ def alien_stats(traces: list[dict[str, Any]], timer_bias: int = 0) -> dict[str, 
         "room_changes_per_1000": round(moves * per, 2),
         "wounds_per_1000": round(wounds * per, 2),
         "jones_moves_per_1000": round(jones * per, 2),
+        "room_damage_per_1000": round(corrode * per, 3),
         "time": {c: round(n / passes, 4) for c, n in sorted(ctx_passes.items())},
         "reloads": {c: dict(sorted(r.items(), key=lambda kv: -kv[1]))
                     for c, r in sorted(reloads.items())},
@@ -427,6 +429,7 @@ GATE_METRICS: dict[str, Any] = {
     "room_changes_per_1000": lambda s: s["room_changes_per_1000"],
     "wounds_per_1000": lambda s: s["wounds_per_1000"],
     "jones_moves_per_1000": lambda s: s["jones_moves_per_1000"],
+    "room_damage_per_1000": lambda s: s["room_damage_per_1000"],
     "time_surf": lambda s: s["time"].get("surf", 0.0),
     "time_surf+crew": lambda s: s["time"].get("surf+crew", 0.0),
     "time_duct": lambda s: s["time"].get("duct", 0.0),

@@ -1718,7 +1718,8 @@ def test_only_a_destroyed_ship_runs_the_breach_animation() -> None:
 
     # A room reaching exactly 20 does ($565C).
     sim2 = Simulation(rng=random.Random(1))
-    room = next(iter(sim2.ship.rooms))
+    assert sim2.state.alien is not None
+    room = next(r for r in sim2.ship.rooms if r != sim2.state.alien.room_id)  # DISC-336: not the Alien's room, which it corrodes this pass
     sim2.state.room_damage[room] = constants.HULL_BREACH_THRESHOLD
     sim2.advance()
     assert sim2.state.phase is GamePhase.LOST
