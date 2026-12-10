@@ -1154,10 +1154,13 @@ class Simulation(OrderMixin, SpecialsMixin):
         alien = self.state.alien
         if (
             self.state.phase is GamePhase.RUNNING
-            and alien is not None and alien.alive and alien.room_id is not None
+            and alien is not None and alien.alive
             and (alien.dispatched or self._due)
         ):
-            self._reset_attack_state(alien)
+            if alien.room_id is not None:
+                self._reset_attack_state(alien)
+            else:                     # in space (DISC-349): nobody is with it
+                alien.attack_sequence = alien.met_crew = False
             # [C $72FC/$72FF] DISC-348: the tracker scan, then a turn for every
             # crew member standing at a tracker reading (`$48BA-$48EB`).
             self._scan_trackers()
@@ -1169,6 +1172,9 @@ class Simulation(OrderMixin, SpecialsMixin):
             # into the ducting once the Alien is inside it - on `$6517` passes
             # only, right after `reset_attack_state` (DISC-343).
             restore_stowed_char(self.state, alien)
+            # **[C $7305] D-155, DISC-349** - `apply_blowlock` vents every open
+            # airlock on the same `$6517` passes (not every pass).
+            self._vent_open_airlocks()
 
         # 3.8) The movement blip. **[C $8C80]** `reset_attack_state` is called
         #      from the two movement paths (`$72F9`, `$7E5A`) and always plays
@@ -1207,7 +1213,7 @@ class Simulation(OrderMixin, SpecialsMixin):
             # `apply_blowlock` on every move pass, so an open airlock vents
             # CONTINUOUSLY: walk into one later and it still kills you. We
             # used to vent once, at the moment of opening.
-            self._vent_open_airlocks()
+            # (The vent runs at step 3.75 on `$6517` passes, DISC-349.)
             if alien is not None:
                 alien.burst_grille_room = None  # `$8C8F STA $651B` clears it
 

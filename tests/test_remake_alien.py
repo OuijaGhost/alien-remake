@@ -731,15 +731,17 @@ def test_a_badly_hurt_alien_is_blown_out_of_an_open_airlock() -> None:
 
     # At the very top of the damage scale the roll can never save it.
     sim = attempt(16, 0)
-    assert sim.state.phase is GamePhase.WON
-    assert sim.state.win_route is WinRoute.ALIEN_AIRLOCKED
+    # DISC-349: `$5AE5` blows it into space (`$BD`), alive - not a win.
+    assert sim.state.phase is GamePhase.RUNNING
+    assert sim.state.alien is not None and sim.state.alien.alive
+    assert sim.state.alien.room_id is None and sim.state.alien.space_return is not None
 
     # Just past the gate it is genuinely a gamble -- some seeds eject, some
     # leave it alive and one point worse off ($5B00 INC $7D45).
-    outcomes = [attempt(6, seed).state.alien.alive for seed in range(40)]
+    outcomes = [attempt(6, seed).state.alien.room_id is not None for seed in range(40)]
     assert any(outcomes) and not all(outcomes), "damage 6 must be a real roll"
     survivor = next(
-        s for s in range(40) if attempt(6, s).state.alien.alive
+        s for s in range(40) if attempt(6, s).state.alien.room_id is not None
     )
     sim = attempt(6, survivor)
     assert sim.state.alien is not None
@@ -1630,6 +1632,7 @@ def test_an_open_airlock_keeps_venting_on_later_ticks() -> None:
     )
     sim.apply_special_option(SpecialOption(SpecialOptionType.OPEN_AIRLOCK, room_id="A"))
     assert latecomer.alive, "still safely next door"
+    latecomer.step_timer = 1        # DISC-349: the vent runs on `$6517` passes
 
     latecomer.room_id = "A"          # wanders into the open lock
     sim.advance()
@@ -1740,13 +1743,15 @@ def test_an_alien_that_survives_the_vent_is_thrown_stunned_and_surfaced() -> Non
         sim = Simulation(state=state, ship=ship, rng=random.Random(seed))
         sim.state.airlocks_open[lock] = True
         sim._vent_open_airlocks()
-        if not alien.alive:
-            continue                                        # blown out: the win
+        if alien.room_id is None:
+            continue                       # blown into space (DISC-349)
         assert alien.damage == 7, "$5B00 INC $7D45"
-        assert alien.room_id in throw_targets, "$5AEE: dest = rng >> 2 -> rooms 0-3"
+        # DISC-349: `$5AEE` writes the TARGET `$64E6`; it stays in the lock.
+        assert alien.room_id == lock
+        assert alien.dest_id in throw_targets, "$5AEE: dest = rng >> 2 -> rooms 0-3"
         assert alien.in_duct is False, "$5AFB STA $6501 = 0 forces it up"
         assert alien.timer == constants.ALIEN_VENT_STUN_TICKS   # $5AF6 #$78
-        if alien.room_id != lock:
+        if alien.dest_id != lock:
             moved += 1
     assert moved > 0, "the throw must be able to relocate it out of the lock"
 
@@ -2273,3 +2278,18 @@ def test_a_wound_docks_composure_only_when_it_lands_on_three() -> None:
         assert after == before, (
             f"a wound to {health} docked composure; the ROM only docks at 3"
         )
+
+
+def test_a_vented_alien_comes_back_on_its_target() -> None:
+    """**[C $5AE5, $8BAB] DISC-349.** Blown into space (`$7935` = `$BD`) the
+    Alien keeps its timer and its target `$64E6`; when the timer runs out
+    `alien_tick` lands it there and it chooses its next move."""
+    ship = nostromo_ship()
+    alien = Alien(room_id=None, timer=2)
+    alien.space_return = "corridor_1"
+    state = GameState(crew={}, alien=alien)
+    advance_alien(ship, state, alien, random.Random(0))
+    assert alien.room_id is None and alien.timer == 1
+    advance_alien(ship, state, alien, random.Random(0))
+    assert alien.room_id == "corridor_1" and alien.space_return is None
+    assert alien.alive and alien.timer > 0

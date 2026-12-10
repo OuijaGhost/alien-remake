@@ -347,15 +347,25 @@ class SpecialsMixin(SimulationState):
                 alien.damage += constants.ALIEN_VENT_SURVIVE_DAMAGE
                 throw = self.rng.randrange(constants.ALIEN_VENT_ROLL_SIDES) >> 2
                 dest = gamedata_snapshot.ROOM_SLUGS[throw]
+                # **DISC-349:** `$5AEE ... STA $64E6` sets a TARGET in rooms
+                # 0-3; `$7935` is not written. It stays in the lock and walks
+                # there when the 120-pass timer runs out (and can be vented
+                # again meanwhile).
                 if dest in self.ship.rooms:
-                    alien.room_id = dest                       # $5AEE
-                alien.dest_id = None
+                    alien.dest_id = dest
+                    alien.dest_in_duct = False
                 alien.in_duct = False                          # $5AFB
                 alien.timer = constants.ALIEN_VENT_STUN_TICKS  # $5AF6
                 continue
-            alien.alive = False                                # $5AE5: gone
-            self.state.win_route = WinRoute.ALIEN_AIRLOCKED
-            self.state.phase = GamePhase.WON
+            # **[C $5AE5] DISC-349 - not a win.** `LDA #$BD / STA $7935 / STA
+            # $64D9 / RTS` and nothing else: the Alien is blown out of the lock
+            # into space, alive, its timer running, its target `$64E6` kept.
+            # When the timer runs out `alien_tick` lands it on that target and
+            # it carries on. No routine tests `$BD`; the game ends only through
+            # `endgame_dispatch`.
+            alien.space_return = alien.dest_id or alien.room_id
+            alien.room_id = None
+            alien.dest_id = None
     def _launch_narcissus(self) -> bool:
         """Win route 1 (LAUNCH NARCISSUS), corrected against the full disassembly.
 

@@ -372,6 +372,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-346](#disc-346-the-harpoon-kills-its-firer-and-the-room-and-destroys-their-items) | 2026-12-08 | the harpoon kills its firer and the room, and destroys their items |
 | [DISC-347](#disc-347-after-the-revealed-android-strikes-the-attack-row-aims-at-it) | 2026-12-10 | after the revealed android strikes, the ATTACK row aims at it |
 | [DISC-348](#disc-348-a-quiet-tracker-leaves-a-reading-crew-standing-there-start-a-turn-with-1-composure) | 2026-12-10 | a quiet tracker leaves a reading; crew standing there start a turn with +1 composure |
+| [DISC-349](#disc-349-venting-the-alien-is-not-a-win-it-comes-back-a-survived-vent-leaves-it-in-the-lock-the-vent-runs-on-6517-passes) | 2026-12-08 | venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17074,3 +17075,33 @@ Not modelled: the Jones reading `$6570` (`$8E87-$8E9F`, while `$650B` is set).
 
 **Measured:** `tools/diff_composure.py` now varies the readings (none, a room,
 a room read from a duct): 0 of 5999 cases differ from the original's `$4784`.
+
+## DISC-349 - venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes
+
+**Found:** 2026-12-08 by the oracle investigation (`airlock-vent-kill-is-not-a-win`,
+`vent-survive-no-teleport`; the rejected `vent-cadence-move-passes-only` was
+right about the cadence, as both E1/E2 verifiers noted); fixed 2026-12-10.
+
+**What the original does.** `apply_blowlock` runs at `$7305`, inside the
+`$72F1 LDA $6517 / BEQ` block - only on passes where the Alien took its turn
+or a crew countdown ran out. Past the damage gate, `alien_maybe_hide $5ADD`
+rolls: a roll below the Alien's damage runs `$5AE5 LDA #$BD / STA $7935 / STA
+$64D9 / RTS` and nothing else - no routine tests `$BD`, and the game ends only
+through `endgame_dispatch` (`$6412`, from `$4984`, `$49FF`, `$5B76`, `$5C22`,
+`$5DCE`). The Alien's timer keeps running; when it expires `alien_tick` lands
+it on its target `$64E6` and it carries on. A roll at or above its damage:
+`$5AEE JSR rng / LSR / LSR / STA $64E6` (a target in rooms 0-3), `$5AF6`
+timer 120, `$5AFB` `$6501` = 0, `$5B00 INC $7D45` - `$7935` is not written,
+so it stays in the lock (and can be vented again).
+
+**What the remake did.** Vented every pass; a kill was an immediate win
+(`ALIEN_AIRLOCKED`); a survival teleported it.
+
+**Action:** `_vent_open_airlocks` runs at step 3.75 (`$6517` passes, after
+the body drop); a vent kill sets `Alien.space_return` (its target) and
+`room_id` None; `advance_alien` lands it there when the timer runs out; a
+survival sets the target, not the room. The `$6517` block now runs whatever
+the Alien's position. `test_the_airlock_route_can_actually_be_flown` is an
+expected failure citing this entry. Open: `orders.py` still calls a weapon
+kill in an open airlock `ALIEN_AIRLOCKED` - unverified; the walk from `$BD`
+when the target is unusual is not traced.

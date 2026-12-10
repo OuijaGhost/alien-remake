@@ -310,6 +310,10 @@ class Alien:
     #: single-candidate attack kills. So the Alien attacks crew who were with
     #: it at the end of its previous turn, one expiry after it met them.
     met_crew: bool = False
+    #: **[C $5AE5] DISC-349 - blown out of an airlock.** `$7935` = `$BD`
+    #: (space): ``room_id`` is None and this is the target `$64E6` it lands on
+    #: when its timer runs out. None otherwise.
+    space_return: str | None = None
     #: Set by `advance_alien` on a pass that took the ordinary turn (`$8B62
     #: STA $6517`, burst included); `Simulation.advance` reads it for the
     #: `$72F1` gate and clears it at the top of every pass.
@@ -784,7 +788,21 @@ def advance_alien(
     literal reading. `alien.corrode_credit` is where the fraction actually
     accumulates; see its own docstring.
     """
-    if not alien.alive or alien.room_id is None:
+    if not alien.alive:
+        return
+    if alien.room_id is None:
+        # DISC-349: in space after a vent. The timer runs; on expiry
+        # `alien_tick` lands it on its target (`$8BAB STA $7935`) and the
+        # ordinary turn goes on from there.
+        if alien.space_return is None:
+            return
+        if alien.timer > 1:
+            alien.timer -= 1
+            return
+        alien.room_id, alien.in_duct = alien.space_return, False
+        alien.space_return = None
+        alien.dispatched = True
+        begin_alien_action(ship, alien, rng, state)
         return
 
     # **[C $8ACE] P2-21 — one action is ONE pass, not two.** `alien_tick` is

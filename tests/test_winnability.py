@@ -238,6 +238,7 @@ def test_the_evacuation_route_can_actually_be_flown() -> None:
     assert sim.state.win_route is WinRoute.EVACUATED
 
 
+@pytest.mark.xfail(strict=True, reason="DISC-349: venting the Alien is not a win in the original - `$5AE5` blows it into space and it comes back on its target. Whether any airlock ending exists is box E1's follow-up (orders.py's weapon kill in an open lock is unverified).")
 def test_the_airlock_route_can_actually_be_flown() -> None:
     """Win route ALIEN_AIRLOCKED, which had no test at all (DISC-253).
 
