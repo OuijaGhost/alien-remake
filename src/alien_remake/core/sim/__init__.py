@@ -380,21 +380,16 @@ class Simulation(OrderMixin, SpecialsMixin):
         A character **inside a duct** skips the scan entirely (`$47A8 LDA
         $6501,Y / BNE`) — alone in the walls there is nobody to draw on — so
         their effective composure is just their base.
+
+        **DISC-342:** this is the value cached in `$6571,Y` at the start of
+        the character's last turn (`char_turn_started`), not a live sum - the
+        gates (`$5170`, `$7366`, ...) read the cache. Before a character's
+        first turn it is the starting composure (new-game init copies the same
+        table into `$6571` and `$7D55`).
         """
-        base = int(crew.fear)
-        if crew.in_duct or crew.room_id is None:
-            return max(constants.FEAR_MIN, base)
-        modifier = 0
-        for other in self.state.crew.values():
-            if other.id == crew.id or not other.alive:
-                continue
-            if other.room_id != crew.room_id or other.in_duct:
-                continue
-            if other.health < constants.COMPANION_SUPPORT_MIN_HEALTH:
-                modifier -= 1                                   # $47F8
-            else:
-                modifier += int(other.fear) - constants.COMPANION_SUPPORT_PIVOT
-        return max(constants.FEAR_MIN, base + modifier)          # $483F
+        if crew.composure_cache is not None:
+            return crew.composure_cache
+        return max(constants.FEAR_MIN, int(crew.fear))
 
 
 
@@ -935,30 +930,56 @@ class Simulation(OrderMixin, SpecialsMixin):
         return crew.id in self._due
 
     def char_turn_started(self, crew_id: str) -> None:
-        """`init_char_turn ($4784)`'s mourning half - **DISC-338.**
+        """`init_char_turn ($4784)` - **DISC-338, DISC-342.**
 
         It runs on a character's own resolved turn (`$72CC`) and on selecting
-        a character (`$777E`, `$8DED`). On the surface (`$47B3-$47EE`) every
-        flagged body (`$64A9,X`) in the same room, also on the surface, costs
-        every slot 1-7 one composure (`$47DC DEC $7D55,X`, floored at 0, dead
-        slots too) and has its flag cleared (`$47D4`); the scan goes on
-        (`$47EE JMP $4827`). In the ducts (`reset_kill_and_fear $59E4`) only
-        the first flagged body in the same duct counts (`$5A1F RTS`).
+        a character (`$777E`, `$8DED`). In the ducts (`$47A8 BNE`) only
+        `reset_kill_and_fear $59E4` runs: the first flagged body (`$64A9,X`)
+        in the same duct costs every slot 1-7 one composure, and `$6571` is
+        left as it was (`$47B0 JMP $48AE`). On the surface (`$47B3-$4827`) each
+        other slot in the same room, on the surface, is either
+
+        * flagged: its flag is cleared (`$47D4`) and every slot 1-7 loses one
+          composure (`$47DC`, floored at 0, dead slots too); it adds nothing;
+        * below 2 health (a body counts - there is no alive test): -1 (`$47F8`);
+        * otherwise: its composure - 2 (`$47FE-$4808`);
+
+        then `$4832` adds the actor's own (now current) composure, `$483F BPL`
+        floors a negative byte at 0, and `$4843` caches it in `$6571,Y`.
+        Not modelled: the +1 when the actor's room is a tracker reading
+        (`$4856-$4870`, `$656E`/`$656F`) - box I12.
         """
         actor = self.state.crew.get(crew_id)
         if actor is None or actor.room_id is None:
             return
-        bodies = [
-            c for c in self.state.crew.values()
-            if c.id in self.state.just_collapsed and c is not actor
-            and c.room_id == actor.room_id and c.in_duct == actor.in_duct
-        ]
-        if actor.in_duct:
-            bodies = bodies[:1]
-        for body in bodies:
-            self.state.just_collapsed.discard(body.id)           # $47D4 / $5A05
+
+        def mourn() -> None:
             for c in self.state.crew.values():                   # $47DA-$47E9
                 c.fear = max(0, c.fear + constants.COMPOSURE_HIT_CREW_DEATH)
+
+        if actor.in_duct:
+            for c in self.state.crew.values():                   # $59E4-$5A1F
+                if (c.id in self.state.just_collapsed and c is not actor
+                        and c.room_id == actor.room_id and c.in_duct):
+                    self.state.just_collapsed.discard(c.id)       # $5A05
+                    mourn()
+                    break
+            return
+        modifier = 0                                             # $47A2
+        for c in self.state.crew.values():                       # slots 1-7
+            if c is actor or c.room_id != actor.room_id or c.in_duct:
+                continue                                         # $47BB-$47CB
+            if c.id in self.state.just_collapsed:
+                self.state.just_collapsed.discard(c.id)           # $47D4
+                mourn()
+                continue                                         # $47EE JMP $4827
+            if c.health < constants.COMPANION_SUPPORT_MIN_HEALTH:
+                modifier = (modifier - 1) & 0xFF                 # $47F8
+            else:                                                # $47FE-$4808
+                modifier = (modifier + int(c.fear)
+                            - constants.COMPANION_SUPPORT_PIVOT) & 0xFF
+        total = (int(actor.fear) + modifier) & 0xFF              # $4832-$4839
+        actor.composure_cache = 0 if total >= 0x80 else total    # $483F-$4843
 
     def _advance_jones(self) -> None:
         """Jones ambles between rooms — **[C $88AB / $8971] D-153/D-156.**

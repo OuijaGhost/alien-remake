@@ -63,6 +63,7 @@ CELLS: dict[str, tuple[int, int]] = {
     "loc": (0x7935, 10),     # tbl_char_location
     "hp": (0x7D45, 8),       # health; slot 0 = the Alien's damage, counting up
     "fear": (0x7D55, 8),     # composure
+    "eff": (0x6571, 8),      # effective composure, cached at turn start
     "tmr": (0x64EE, 8),      # action countdowns
     "tgt": (0x64E6, 8),      # move targets (Alien: bit 7 = in the ducts)
     "duct": (0x6501, 8),     # in-duct flags
@@ -315,6 +316,8 @@ def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
         room = c["loc"][slot]
         crew.room_id = slug[room] if room < len(slug) else None
         crew.health, crew.fear = c["hp"][slot], c["fear"][slot]
+        if "eff" in c:                       # $6571 (DISC-342)
+            crew.composure_cache = c["eff"][slot]
         crew.alive = crew.health >= 2 and crew.room_id is not None
         crew.in_duct = bool(c["duct"][slot])
         crew.step_timer = c["tmr"][slot]

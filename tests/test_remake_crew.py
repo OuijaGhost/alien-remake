@@ -850,26 +850,26 @@ def test_effective_composure_adds_the_companion_support_term() -> None:
     sim = Simulation(state=state, ship=ship, rng=random.Random(0))
 
     # Alone: effective == base (no companions, $4781 stays 0).
-    assert sim.effective_composure(lone) == 2
+    assert _eff(sim, lone) == 2
 
     # A calm companion (base 5) contributes 5 - 2 = +3.
     calm = CrewMember("parker", "Parker", Role.CHIEF_ENGINEER, room)
     calm.fear = 5
     sim.state.crew["parker"] = calm
-    assert sim.effective_composure(lone) == 2 + 3
+    assert _eff(sim, lone) == 2 + 3
 
     # A shaky one (base 1) contributes 1 - 2 = -1.
     calm.fear = 1
-    assert sim.effective_composure(lone) == 2 - 1
+    assert _eff(sim, lone) == 2 - 1
 
     # A collapsed one costs a flat 1, whatever their composure ($47F8).
     calm.fear = 9
     calm.health = 1
-    assert sim.effective_composure(lone) == 2 - 1
+    assert _eff(sim, lone) == 2 - 1
 
     # Never negative ($483F BPL / LDA #$00).
     lone.fear = 0
-    assert sim.effective_composure(lone) == 0
+    assert _eff(sim, lone) == 0
 
 
 def test_companion_support_needs_the_same_room_and_the_surface() -> None:
@@ -889,18 +889,18 @@ def test_companion_support_needs_the_same_room_and_the_surface() -> None:
         crew={"ripley": subject, "parker": mate}, alien=Alien(room_id=None)
     )
     sim = Simulation(state=state, ship=ship, rng=random.Random(0))
-    assert sim.effective_composure(subject) == 6   # 2 + 4
+    assert _eff(sim, subject) == 6   # 2 + 4
 
     mate.in_duct = True                            # $47C8: not on the surface
-    assert sim.effective_composure(subject) == 2
+    assert _eff(sim, subject) == 2
     mate.in_duct = False
 
     mate.room_id = "cryo_vault"                    # $47C0: a different room
-    assert sim.effective_composure(subject) == 2
+    assert _eff(sim, subject) == 2
     mate.room_id = room
 
     subject.in_duct = True                         # $47A8: the scan is skipped
-    assert sim.effective_composure(subject) == 2
+    assert _eff(sim, subject) == 2
 
 
 def test_company_keeps_a_shaky_crew_member_out_of_panic() -> None:
@@ -931,7 +931,8 @@ def test_company_keeps_a_shaky_crew_member_out_of_panic() -> None:
         crew={"ripley": shaky2, "dallas": steady}, alien=Alien(room_id=start)
     )
     sim2 = Simulation(state=state2, ship=ship, rng=random.Random(7))
-    assert sim2.effective_composure(shaky2) >= constants.PANIC_WANDER_MAX_COMPOSURE
+    # DISC-342: the panic gate reads $6571 as cached on the last turn.
+    assert _eff(sim2, shaky2) >= constants.PANIC_WANDER_MAX_COMPOSURE
     for _ in range(50):
         sim2._due = sim2._pump_characters()
         sim2._due = sim2._pump_characters()
@@ -1133,3 +1134,10 @@ def test_leaving_the_ducts_steadies_and_a_shaken_crewman_cannot_enter() -> None:
     out = sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE))
     assert out is OrderOutcome.IN_TRANSIT and not ripley.in_duct
     assert ripley.step_timer == constants.REFUSED_MOVE_TICKS
+
+
+def _eff(sim: Simulation, crew: CrewMember) -> int:
+    """Start the character's turn, then read `$6571` (DISC-342: the value is
+    cached by `init_char_turn`, not summed live)."""
+    sim.char_turn_started(crew.id)
+    return sim.effective_composure(crew)

@@ -365,6 +365,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-339](#disc-339-the-android-acts-only-on-its-own-turn-reveal-re-arms-2-a-hit-50-a-wander-40) | 2026-12-08 | the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40 |
 | [DISC-340](#disc-340-a-refused-move-waits-32-passes-leaving-the-ducts-steadies-entering-needs-composure-2) | 2026-12-08 | a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2 |
 | [DISC-341](#disc-341-a-broken-crew-member-s-order-gives-way-to-the-composure-gate-and-a-full-room-makes-a-move-wait-32) | 2026-12-08 | a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32 |
+| [DISC-342](#disc-342-effective-composure-is-computed-at-the-start-of-a-turn-and-cached-bodies-in-the-room-count) | 2026-12-08 | effective composure is computed at the start of a turn and cached; bodies in the room count |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16834,3 +16835,37 @@ the Alien at the same place (`[?]` in code; the order goes ahead).
 orders to broken crew no longer land: ORIGINAL 12 -> 7 of 16, UPDATED gated
 3/16 (seeds 0, 13, 14), turn-based 3/16 (8, 13, 14); the pins moved to 13 and
 13. Idle gate unchanged (idle crew take no turns).
+
+## DISC-342 - effective composure is computed at the start of a turn and cached; bodies in the room count
+
+**Found:** 2026-12-08/09 by the oracle investigation (box C9, and the verifier
+notes on `duct-exit-composure-and-entry-gate`); fixed 2026-12-10.
+
+**What the original does.** `init_char_turn $4784` (on a character's own
+resolved turn `$72CC`, and on selection `$777E`/`$8DED`) recomputes the
+effective composure and stores it in `$6571,Y` (`$4843`); every gate - the
+panic test `$5170`, the duct entry `$7366`, selection `$7757`, the heartbeat
+`$4E16` - reads that cached byte until the next turn. In a duct (`$47A8
+BNE`) only `reset_kill_and_fear $59E4` runs and `$6571` is left as it was.
+On the surface each other slot in the same room on the surface is mourned
+and skipped if flagged (`$64A9`, DISC-338), counts -1 if its health is below 2
+(`$47F8` - there is no alive test, so a body in the room drags you down), or
+adds its composure - 2 (`$47FE-$4808`); `$4832` adds the actor's own composure
+and `$483F BPL` floors a negative byte at 0. `$4856-$4870` add 1 when the
+actor's room is one of the tracker readings `$656E`/`$656F`.
+
+**What the remake did.** It summed live at every read, skipped dead crew, had
+no 8-bit floor and no flagged-body skip.
+
+**Action:** `CrewMember.composure_cache` (`$6571`); `char_turn_started` is
+the whole of `init_char_turn` but the tracker term (box I12);
+`effective_composure` returns the cache (the starting composure before a
+character's first turn). The harness seeds `$6571`. New differential
+`tools/diff_composure.py`: 5997 generated layouts, the original's `$4784`
+called in the oracle (trackers held at `$FF`).
+
+**Measured:** `diff_composure`: 0 of 5997 differ - `$6571`, every `$7D55`,
+every `$64A9` flag (mutant "bodies add nothing": 890 differ). Five tests that
+read `effective_composure` straight after changing composure now start the
+character's turn first. Winnability: ORIGINAL 9/16, UPDATED gated 3/16,
+turn-based 2/16 (seeds 8, 12; the pin moved to 8).

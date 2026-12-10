@@ -1041,6 +1041,7 @@ def test_the_selection_gate_is_re_evaluated_every_frame() -> None:
         if other.id != crew_id:
             other.room_id = None          # clear the room so nobody supports
     held.fear = 0
+    sim.char_turn_started(held.id)  # DISC-342: the gates read $6571, cached at turn start
     assert sim.effective_composure(held) == 0
     ctrl.entries()
     assert ctrl.selected_crew is None, "broken and alone -> dropped"
@@ -1220,11 +1221,13 @@ def test_specials_are_refused_when_broken_or_collapsed() -> None:
     mate.in_duct = False
     mate.fear = 6
     broken.fear = 0
+    sim.char_turn_started(broken.id)  # DISC-342: the gates read $6571, cached at turn start
     assert sim.effective_composure(broken) > 0, "the companion props them up..."
     broken.fear = 0
     for other in sim.state.crew.values():
         if other.id != broken.id:
             other.room_id = None
+    sim.char_turn_started(broken.id)
     assert sim.effective_composure(broken) == 0
     assert arm(sim, broken.id) is False
 
@@ -1237,6 +1240,7 @@ def test_specials_are_refused_when_broken_or_collapsed() -> None:
     )
     m2.room_id, m2.in_duct, m2.fear = b2.room_id, False, 4
     b2.fear = 0
+    sim.char_turn_started(b2.id)  # DISC-342: the gates read $6571, cached at turn start
     assert can_be_commanded(sim, b2), "$7768's companion escape still applies"
 
 

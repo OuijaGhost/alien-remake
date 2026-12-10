@@ -199,6 +199,12 @@ class CrewMember:
     #: wander, accepted or refused; the next due turn re-dispatches it first
     #: (`$515B`), then rolls afresh (`$72D2-$72DE` re-enters the turn).
     wander_target: str | None = None
+    #: **[C $6571,Y] the effective composure, as cached (DISC-342).**
+    #: `init_char_turn $4784` writes it at the start of the character's turn
+    #: (`$4843`); every gate reads this cached value until the next one.
+    #: None until the first turn: then it is the starting composure, which
+    #: new-game init copies into `$6571` and `$7D55` alike.
+    composure_cache: int | None = None
     wander_pending: bool = False
 
     # (1:1 fidelity: the old `compliance`/`refusal_bias` obey-probability curve
