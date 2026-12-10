@@ -356,6 +356,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-330](#disc-330-the-alien-attacks-through-the-64a3-latch-one-turn-after-it-meets-crew) | 2026-12-08 | the Alien attacks through the `$64A3` latch, one turn after it meets crew |
 | [DISC-331](#disc-331-killing-the-selected-character-ends-that-pass-early-through-draw-map-enter-loop) | 2026-12-09 | killing the selected character ends that pass early, through `draw_map_enter_loop` |
 | [DISC-332](#disc-332-the-sid-reads-are-audio-only-vice-s-dummy-sound-device-makes-d-074-s-and-d-148-s-captures-suspect) | 2026-12-09 | the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect |
+| [DISC-333](#disc-333-meeting-the-selected-character-gives-the-alien-a-20-pass-timer) | 2026-12-08 | meeting the selected character gives the Alien a 20-pass timer |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16498,3 +16499,35 @@ itself never does, and its `STA $DBxx,Y` colour loops stop at `$DBE7`
 **Action:** none yet. Re-recording D-074's and D-148's captures needs VICE
 started with `-sounddev wav -soundarg <file>` and a fresh x64sc per
 recording; that waits for the owner (todo.md, "Oracle infrastructure").
+
+## DISC-333 - meeting the selected character gives the Alien a 20-pass timer
+
+**Found:** 2026-12-08 by the oracle investigation (`begin-active-seq-timer-20`;
+the refuted `timer20-is-8d20-not-hunt`, `selected-char-timer-20` and
+`selected-character-sets-alien-timer-20` said the same thing in other words);
+fixed 2026-12-09.
+
+**What the original does.** When `reset_attack_state $8C80` finds crew with
+the Alien (`$8CD9`/`$8CDE`), `$8CE1 CPY $64FB` compares the slot it found with
+the selected character. If it is that character - or, failing that, if the
+selected character stands in the Alien's room and duct state (`$8D26-$8D40`,
+no health test) - `begin_active_seq $8D1A` runs and `$8D20 LDA #$14 / STA
+$64EE` overwrites the timer the Alien's own turn has just loaded. So the
+attack on a selected character comes 20 passes after the meeting; anyone
+else waits for the ordinary 60. Measured (k0-15): every 20-pass reload was a
+meeting in CORRIDOR 1 with DALLAS (`$64FB` = 1). This, not the hunt latch's
+`$8A0C`, is where the unhurt Alien's "20-pass pursuit moves" of DISC-327's
+open lead came from.
+
+**Action:** `GameState.selected_crew_id` (`$64FB`) - `Menu.selected_crew`
+now writes it, and the harness seeds it; `Simulation._reset_attack_state`
+applies `$8CE1-$8D46` with `constants.ALIEN_SELECTED_MEETING_TICKS` (`$14`).
+On the pass the Alien drops the selected character the selection is cleared,
+as `$83FD` does (DISC-331). Not modelled: `reset_attack_state`'s third caller,
+`begin_item_scan $7E5A` (the player's panel), and `begin_active_seq`'s
+display side (`clear_map_colors`, `begin_active_play`).
+
+**Measured** (`Archive/oracle-probes/A1/delay.py`): walk-in to first hold -
+original {20: 8, 60: 8}; remake {20: 13, 60: 12} (was {60: 24}). Idle gate
+(`out/oracle/gate/A2.json`): 2 of 7 metrics outside the spread (surface alone
+0.31 vs 0.42, duct-under-crew 0.061 vs 0.005), down from 3.

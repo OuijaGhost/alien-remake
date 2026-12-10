@@ -318,6 +318,8 @@ def seed_remake(seed: int = 0, cells: dict[str, list[int]] | None = None):
     andr = c["andr"][0]
     s.android_id = ROSTER[andr - 1][0] if 1 <= andr <= 7 else None
     s.android_revealed = bool(c["reveal"][0])
+    cur = c["cur"][0]                              # $64FB, the selected character
+    s.selected_crew_id = ROSTER[cur - 1][0] if 1 <= cur <= 7 else None
     dead = c["dead"][0]
     s.opening_dead_crew_id = ROSTER[dead - 1][0] if 1 <= dead <= 7 else None
     tgt = c["tgt"][0]

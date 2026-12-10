@@ -621,6 +621,10 @@ HEALTH_WOUNDED_AT_LEAST = 2    # health 2-3 -> index 1 ("WOUNDED")
 #
 # Derivation: DISCOVERIES D-177, D-188.
 ALIEN_ENCOUNTER_HOLD_TICKS = 0x28
+#: **[C $8D20 LDA #$14 / STA $64EE] DISC-333** - `begin_active_seq` sets the
+#: Alien's timer to 20 when `reset_attack_state` finds the selected character
+#: with it, overwriting what its own turn loaded.
+ALIEN_SELECTED_MEETING_TICKS = 0x14
 
 ALIEN_ATTACK_ROLL_AT_LEAST = 7      # $4155 CMP #$07 / BCS
 #: `$64A4`-`$64A6` is three bytes wide, so at most three candidates are ever

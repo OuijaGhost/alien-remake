@@ -108,6 +108,10 @@ class GameState:
     #: stow while the slot is occupied). This is why crew turn up in the ducts
     #: after an attack.
     stowed_crew_id: str | None = None
+    #: **[C $64FB] the selected character**, as the game rules read it
+    #: (`$8CE1 CPY $64FB`, `$8D29 LDY $64FB`: DISC-333). The control panel
+    #: (`core.menu.Menu.selected_crew`) writes it; None = nobody selected.
+    selected_crew_id: str | None = None
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the

@@ -863,7 +863,8 @@ class MenuController:
 
     def __init__(self, sim: Simulation) -> None:
         self.sim = sim
-        self.selected_crew: str | None = None
+        self._selected_crew: str | None = None
+        self.selected_crew = None
         self.cursor = 0  # index into the current menu's *selectable* entries
         # INDICATE LOCATION state (D-022): whether the room-name list is open,
         # and which room is currently indicated (highlighted on the map). The
@@ -907,6 +908,18 @@ class MenuController:
         #: cleared) by `PygameRenderer.poll_skip_turn()` alongside the `K`
         #: key's own flag - two ways to ask for the same thing.
         self.skip_turn_requested = False
+
+    @property
+    def selected_crew(self) -> str | None:
+        """The selected character (`$64FB`)."""
+        return self._selected_crew
+
+    @selected_crew.setter
+    def selected_crew(self, crew_id: str | None) -> None:
+        # DISC-333: `$64FB` is read by the game rules too (`$8CE1`), so the
+        # simulation keeps its own copy of the selection.
+        self._selected_crew = crew_id
+        self.sim.state.selected_crew_id = crew_id
 
     def entries(self) -> list[MenuEntry]:
         """The current panel's full entry list (headers + selectables)."""

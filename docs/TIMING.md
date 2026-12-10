@@ -24,6 +24,7 @@ A counter the ROM decrements once per main-loop pass. The number means *N passes
 | `ALIEN_PURSUIT_TICKS` | 20 | 2.5 s | how long it keeps chasing | a counter reload |
 | `ALIEN_NET_ENTANGLE_TICKS` | 80 | 10.1 s | how long the net holds it | a counter reload |
 | `ALIEN_ENCOUNTER_HOLD_TICKS` | 40 | 5.1 s | the pause on meeting the crew | a counter reload |
+| `ALIEN_SELECTED_MEETING_TICKS` | 20 | 2.5 s | the wait before it attacks the selected character | a counter reload |
 | `ALIEN_VENT_STUN_TICKS` | 120 | 15.2 s | how long a venting stuns it | a counter reload |
 | `JONES_MOVE_TICKS` | 40 | 5.1 s | the cat changing rooms | a counter reload |
 | `JONES_WALK_TICKS` | 5 | 0.6 s | the cat's walk animation step | presentation, not a rule |

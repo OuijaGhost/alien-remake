@@ -530,17 +530,38 @@ class Simulation(OrderMixin, SpecialsMixin):
         character (`$8CE1`/`$8D20`, box A2).
         """
         alien.attack_sequence = False                          # $8C85
-        found = any(
-            c.alive and c.room_id == alien.room_id
+        found = next((
+            c for c in self.state.crew.values()                # slot order, $8C49
+            if c.alive and c.room_id == alien.room_id
             and c.in_duct == alien.in_duct
             and c.health >= constants.CREW_INCAPACITATED_BELOW
-            for c in self.state.crew.values()
-        )
-        if found:
-            alien.attack_sequence = True                       # $8CD9 INC $6562
-            alien.met_crew = True                              # $8CDE STA $64A3
-        else:
+        ), None)
+        if found is None:
             alien.met_crew = False                             # $8CA9
+            return
+        alien.attack_sequence = True                           # $8CD9 INC $6562
+        alien.met_crew = True                                  # $8CDE STA $64A3
+        # **[C $8CE1-$8D46] DISC-333 - `begin_active_seq` re-arms the Alien's
+        # timer to 20 when the selected character is with it.**
+        #
+        #     8CE1  CPY $64FB / BNE $8D26   ; the crew member found is selected?
+        #     8CF3  JSR begin_active_seq    ; $8D20 LDA #$14 / STA $64EE
+        #     8D29  LDY $64FB / BEQ $8D43   ; else: anyone selected,
+        #     8D2E  ... CMP $7935 / BNE     ;   in the Alien's room
+        #     8D36  ... CMP $6501 / BNE     ;   and duct state?
+        #     8D40  JMP $8CE8               ;   -> the same begin_active_seq
+        #
+        # It overwrites whatever the Alien's own turn loaded (60 for a move),
+        # so the attack on a selected character comes 20 passes after the
+        # meeting, not 60 (original, 16 meetings: 20 x 8, 60 x 8). The second
+        # test has no health check. Every `$6517` pass repeats it while the
+        # selected character stays.
+        sel = self.state.crew.get(self.state.selected_crew_id or "")
+        if sel is not None and (
+            sel is found
+            or (sel.room_id == alien.room_id and sel.in_duct == alien.in_duct)
+        ):
+            alien.timer = constants.ALIEN_SELECTED_MEETING_TICKS   # $8D20 #$14
 
     def _apply_android_attack(self) -> None:
         """The **revealed** android's own turn — **[C $52F1] D-152**.

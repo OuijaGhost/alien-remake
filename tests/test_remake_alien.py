@@ -1890,6 +1890,36 @@ def test_the_alien_attacks_one_expiry_after_meeting_crew() -> None:
     assert (a.dest_id, a.dest_in_duct) == pending, "$413C keeps $64E6"
 
 
+@pytest.mark.parametrize("selected, timer", [
+    ("ripley", constants.ALIEN_SELECTED_MEETING_TICKS),   # $8CE1 found = selected
+    ("parker", constants.ALIEN_SELECTED_MEETING_TICKS),   # $8D26: selected is there too
+    ("kane", None),                                       # selected elsewhere
+    (None, None),                                         # nobody selected
+])
+def test_meeting_the_selected_character_sets_the_timer_to_20(
+    selected: str | None, timer: int | None,
+) -> None:
+    """**[C $8CE1-$8D46] DISC-333.** `reset_attack_state` hands the Alien a
+    20-pass timer (`$8D20`) when the selected character is with it - the
+    first crew member found, or (`$8D26`) any selected one in the same room
+    and duct state - overwriting the 60 its own turn loaded."""
+    sim = Simulation(rng=random.Random(5))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    s.crew["ripley"].room_id = s.crew["parker"].room_id = "corridor_1"
+    s.selected_crew_id = selected
+    s.alien = Alien(room_id="corridor_6", timer=1, dest_id="corridor_1")
+    sim.advance()
+    a = s.alien
+    assert a.met_crew
+    if timer is None:
+        assert a.timer != constants.ALIEN_SELECTED_MEETING_TICKS
+    else:
+        assert a.timer == timer
+
+
 def test_a_single_candidate_kill_drops_the_latch_and_a_crowded_one_does_not() -> None:
     """**[C $4292-$42A3] DISC-330.** `alien_death_effects` clears `$64A3` and
     stows the body only when `$64A7` == 1; with two candidates the body stays
