@@ -13,6 +13,7 @@ Needs, none of which is published with this repository:
 
     python tools/oracle/alien_oracle.py compare --runs 16 [--json out.json]
     python tools/oracle/alien_oracle.py trace --k 0          # cache one run
+    python tools/oracle/alien_oracle.py record --runs 16 [--jobs N] [--serial]
 
 `compare` ends with a gate table: per metric, each side's mean and standard
 error over its runs, `ok` when the means are within two standard errors of
@@ -30,6 +31,7 @@ import json
 import os
 import random
 import sys
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -241,6 +243,29 @@ def trace_original(k: int = 0, passes: int = PASSES, cache: bool = True) -> dict
     return out
 
 
+def _record_one(k: int, passes: int) -> str:
+    """One recording in its own process: it writes its own cache file and
+    returns only a summary line (the trace itself is tens of MB)."""
+    t0 = time.time()
+    t = trace_original(k, passes)
+    c = t.get("check", {})
+    return (f"k={k}: {len(t['passes'])} passes, {len(t['rolls'])} rolls, "
+            f"check {c or 'cached'} ({time.time() - t0:.0f} s)")
+
+
+def record(ks: list[int], passes: int = PASSES, jobs: int | None = None,
+           serial: bool = False) -> list[str]:
+    """Record (or find cached) the original's traces for runs `ks`, one
+    process per recording unless `serial`."""
+    if serial or len(ks) <= 1:
+        return [_record_one(k, passes) for k in ks]
+    from concurrent.futures import ProcessPoolExecutor
+
+    jobs = jobs or min(len(ks), os.cpu_count() or 1, 16)
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(_record_one, ks, [passes] * len(ks)))
+
+
 # --------------------------------------------------------------- the remake
 
 def head_cells(k: int = 0) -> dict[str, list[int]]:
@@ -431,7 +456,8 @@ def gate(orig: list[dict[str, Any]], rem: list[dict[str, Any]]) -> dict[str, Any
     return out
 
 
-def compare(runs: int = 16, passes: int = PASSES) -> dict[str, Any]:
+def compare(runs: int = 16, passes: int = PASSES, serial: bool = False) -> dict[str, Any]:
+    record(list(range(runs)), passes, serial=serial)      # fill the cache in parallel
     cells = head_cells(0)
     orig = [trace_original(k, passes) for k in range(runs)]
     rem = [trace_remake(seed, passes, cells) for seed in range(runs)]
@@ -453,8 +479,15 @@ def _main(argv: list[str]) -> int:
         t = trace_original(opt("--k", 0), opt("--passes", PASSES))
         print(f"k={t['k']}: {len(t['passes'])} passes, {len(t['rolls'])} rng calls")
         return 0
+    if cmd == "record":
+        n = opt("--runs", 16)
+        ks = [opt("--k", 0)] if "--k" in argv else list(range(n))
+        jobs = opt("--jobs", 0) or None
+        for line in record(ks, opt("--passes", PASSES), jobs, serial="--serial" in argv):
+            print(line)
+        return 0
     if cmd == "compare":
-        out = compare(opt("--runs", 16), opt("--passes", PASSES))
+        out = compare(opt("--runs", 16), opt("--passes", PASSES), serial="--serial" in argv)
         if "--json" in argv:
             Path(argv[argv.index("--json") + 1]).write_text(json.dumps(out, indent=1))
         for side in ("original", "remake"):
