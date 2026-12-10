@@ -376,6 +376,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-350](#disc-350-mother-refuses-launch-while-the-alien-is-in-the-narcissus) | 2026-12-08 | MOTHER refuses launch while the Alien is in the NARCISSUS |
 | [DISC-351](#disc-351-the-rating-s-base-follows-the-alien-s-wound-cell-and-64cf-a-hull-breach-rates-05) | 2026-12-08 | the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05 |
 | [DISC-352](#disc-352-before-counting-survivors-the-ending-zeroes-everyone-left-behind) | 2026-12-10 | before counting survivors the ending zeroes everyone left behind |
+| [DISC-353](#disc-353-catching-jones-matches-the-original-exactly-verified-no-change) | 2026-12-10 | catching Jones matches the original exactly (verified, no change) |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17174,3 +17175,17 @@ the end screen's own survivor list.
 **Measured:** `diff_rating`: 0 of 4000 differ (mutant "no health rewrite":
 818). `tools/diff_pool.py` now sorts differing cases by their JSON form, so
 any case shape works.
+
+## DISC-353 - catching Jones matches the original exactly (verified, no change)
+
+**Checked:** 2026-12-10, box E6 (the completeness critic's item 2).
+`Archive/oracle-probes/E6/catch.py` calls the original's `$878C` in the oracle
+for every slot 1-7, holding the net (`$10`), the cat box (`$11`) or another
+item, with every roll 0-15 scripted through the `rng` trap, and compares
+whether Jones is caught (`$6580` cleared) with `Simulation._catch_jones`:
+**0 of 336 differ** (`out/oracle/E6/catch.json`). Confirmed on the way:
+`$878E STA $657F` sets Jones's countdown to 1 on every attempt, which the
+ORIGINAL profile's CLASSIC catch mode models (`options.py`, `"jones":
+"classic"`); PATIENT stays UPDATED's documented departure (DISC-262). Not
+modelled: the box branch's `$87E7 STA $650B` (the Jones tracker reading
+`$6570`, see DISC-348).
