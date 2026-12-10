@@ -351,6 +351,9 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-325](#disc-325-p-9-closed-by-calibration-not-mechanism-a-live-oracle-session-blocked-on-input-injection) | 2026-09-07 | P-9 closed by calibration, not mechanism - a live-oracle session blocked on input injection |
 | [DISC-326](#disc-326-game-selection-s-cursor-was-invented-once-removed-then-reintroduced-updated-only) | 2026-09-13 | GAME_SELECTION's cursor was invented once, removed, then reintroduced - UPDATED only |
 | [DISC-327](#disc-327-the-alien-crossed-into-and-out-of-the-ducts-40-passes-early) | 2026-11-25 | the Alien crossed into and out of the ducts 40 passes early |
+| [DISC-328](#disc-328-game-start-patches-the-shuttlebay-route-it-leads-to-the-narcissus-never-to-shttlstore) | 2026-12-08 | game start patches the SHUTTLEBAY route: it leads to the NARCISSUS, never to SHTTLSTORE |
+| [DISC-329](#disc-329-the-alien-s-duct-choice-reads-the-grille-byte-not-has-a-grille) | 2026-12-08 | the Alien's duct choice reads the grille byte, not "has a grille" |
+| [DISC-330](#disc-330-the-alien-attacks-through-the-64a3-latch-one-turn-after-it-meets-crew) | 2026-12-08 | the Alien attacks through the `$64A3` latch, one turn after it meets crew |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16276,3 +16279,148 @@ on) 6/16 -> 4/16; the two pinned tests moved from seed 0 to seed 3. UPDATED at
 25% is now under DEC-044's 30-60% band - left for the owner. Full suite
 passed, mypy clean. `docs/re/GAMEDATA.md` §1.4 corrected (Jones's room is
 `$657D`, not `$7935` slot 8).
+
+
+## DISC-328 - game start patches the SHUTTLEBAY route: it leads to the NARCISSUS, never to SHTTLSTORE
+
+**Found:** 2026-12-08 by the oracle investigation (findings
+`route-7a5a-runtime-patch`, `route-table0-room32-init-patch`,
+`route-table0-shuttlebay-init-patch`); fixed 2026-12-09.
+
+**What the original does.** New-game init (`$6598`, the game reset) ends with
+`$6640 LDA #$20 / STA $7A5C / STA $7A80 / $6648 LDA #$22 / $664A STA $7A5A`
+before any play. `$664A` is the only writer of `$7A5A` in the listing. Only
+that store changes a value: route table 0's SHUTTLEBAY row (`$7A3A+32`) is
+`$21` (SHTTLSTORE) in the disk image and `$22` (NARCISSUS) in play. The
+running original's RAM (walking.vsf) holds 34 there; the other 174 bytes of
+the five tables already matched the remake. Every reader of `$7A3A,Y` sees the
+patched byte: the Alien's surface move (`$89EC`, `$8A44`), Jones (`$897E`,
+rolls 0-1 of 8), the tracker (`$8DB6`) and the MOVE TO menu builder (`$7868`).
+In 16 runs Jones left SHUTTLEBAY for NARCISSUS 30 times and for SHTTLSTORE
+never; replaying every recorded Jones roll through the remake matched all
+77 326 passes once table 0 row 32 was 34 (investigation, `jones_replay.py`).
+
+**Consequence for play.** With the patch no route table sends anyone to room
+33 except room 33 itself, so on the surface a crew member in SHUTTLEBAY is
+offered NARCISSUS, CARGOPOD 2 and ENGINEERNG, not SHTTLSTORE
+(`SURFACE_EXITS[32]` (33, 34, 4, 16) -> (34, 4, 16), the same list the
+investigation got by calling `$7856` in the oracle).
+
+**Not applied:** the launch-with-the-Alien-aboard patch `$5C25-$5C2F`
+(`$7A7E=$20`, `$7A5C=$7A80=$22`, reached from `$5C1B CMP #$22`). It is not an
+init write, it never touches `$7A5A`, and init does not undo `$7A7E`; it
+belongs to box E3.
+
+**Action:** `src/alientools/gamedata.py` `ROUTE_INIT_PATCHES` / `_patch_routing`
+apply the three init stores when the tables are decoded; `gamedata_snapshot.py`
+regenerated (`ALIEN_ROUTES[0][32]` 33 -> 34, `SURFACE_EXITS[32]`). Gate: all
+5 x 35 route bytes equal the running original's RAM (`out/oracle/N1/routes.json`,
+probe `Archive/oracle-probes/N1/routes.py`), and the exhaustive chooser sweep
+no longer shows its room-32 cause.
+
+## DISC-329 - the Alien's duct choice reads the grille byte, not "has a grille"
+
+**Found:** 2026-12-08 by the oracle investigation (findings
+`room13-no-grille-duct-entry`, `narcissus-grille-byte-shut-distribution`);
+fixed 2026-12-09.
+
+**What the original does.** The surface chooser picks its distribution from
+the room's `$8676` byte alone (`$89BF LDA $8676,Y / BEQ $8A36`): nonzero takes
+the grille-shut bands at `$89C4` (duct on roll 15, refused from room `$22` at
+`$89D0-$89D5`, hunt latch read at `$89CB`/`$89F7`); zero takes
+`alien_choose_move $8A36` (duct on 12-15, `$8A3D JMP alien_enter_duct $89D7`).
+There is no "does this room have a grille" test anywhere in `$89B4-$8A71`.
+`$8676` is filled at game start from the 35-byte template `$869A` (`$65DB`,
+Y = 0..$22): every room's byte is 1 except CORRIDOR_6 (13), which is 0 - the
+one room whose deck plan draws no grille. NARCISSUS (34, `$8698`) is 1.
+
+**What the remake did.** It modelled a `Grille` object only where one is
+drawn, and treated "no Grille" as open. For CORRIDOR_6 that gave the right
+bands but then re-rolled a duct roll ("no grille here: roll again"), where
+the ROM goes in. For NARCISSUS it used the open bands (3/5/7/9, duct from 12)
+instead of the shut ones (3/6/9/12, duct only on 15, which `$89D5` refuses):
+roll 5 went to SHUTTLEBAY instead of holding, and rolls 12-14 drew an extra
+number the ROM does not.
+
+**Action:** `core/alien.py` `_begin_action`: `shut` is also true in the
+NARCISSUS; the `$89D0` refusal applies only on the shut path; a duct roll is
+taken from any room with ducting (the remaining guard is for synthetic test
+maps only). Gate: the exhaustive chooser sweep (`Archive/oracle-probes/
+alien-chooser/exhaustive_chooser.py`, every room x duct flag x grille byte x
+hunt latch x first roll x 3 roll streams, ROM `$89B4` called in the oracle):
+the CORRIDOR_6 cause (24 cases) and the SHUTTLEBAY cause are gone; the 63
+NARCISSUS mismatches left are all for grille byte 0 there, a state the sweep
+pokes but play never reaches unless a crew member removes the NARCISSUS
+grille (`$8765 STA $8676,Y` in the REMOVE GRILLE handler - whether that
+option is ever offered in room 34 is unmeasured; the remake offers no grille
+there). The rest are the hunt-latch rules of box A7
+(`out/oracle/N2/exhaustive.txt`).
+
+## DISC-330 - the Alien attacks through the `$64A3` latch, one turn after it meets crew
+
+**Found:** 2026-12-08 by the oracle investigation (findings
+`encounter-deferred-via-64a3`, `encounter-gate-reads-stale-latch`,
+`encounter-gate-is-a-latch-not-arrival`, `hold-keeps-pending-target`,
+`duct-encounter-missing`, `attack-latch-6562-spans-episode`,
+`stow-only-single-candidate`); fixed 2026-12-09.
+
+**What the original does.** `alien_tick $8ACE` reads the latch `$64A3`
+before it lands anything (`$8AD7 LDA $64A3 / BEQ $8AE4`, `$8ADC LDA $64A0 /
+BNE $8AE4`, `$8AE1 JMP $413C`). Only `reset_attack_state $8C80` writes it, at
+the end of `char_pump` (`$72F9`), and only on a pass with `$6517` set - the
+Alien's ordinary turn (`$8B62`, burst included) or a crew countdown reaching
+zero (`$723B`): `$8C85` clears `$6562`, `find_crew_with_alien $8C49` looks for
+slot 1-7 with the Alien's `$7935`, its `$6501` and health >= 2, and either
+`$8CD9 INC $6562 / $8CDE STA $64A3 = 1` or `$8CA9 STA $64A3 = 0`. So:
+
+* the pass the Alien walks in on crew is an ordinary turn (land, pick the next
+  move); the latch rises at the end of it and the attack comes at the next
+  expiry - measured 20 or 60 passes later, never 0 (16 meetings, k0-15);
+* `$413C` re-arms 40, never writes `$64E6`, and never corrodes: the pending
+  move survives every hold and is taken on the first ordinary turn after the
+  latch drops (0 of 276 encounter passes corroded or moved);
+* `$413C` rolls first (`$4152`, nothing on 0-6) and only then looks for a
+  victim, on the surface (`$4185-$41A7`, `$64A7` = how many) or **in the
+  ducting** (`$415A-$4182`: the first crew member in the ducting at the same
+  room, `$64A7` forced to 1) - the latch compares `$6501`, so a shared duct
+  position arms it too;
+* `alien_death_effects $4292` clears the latch and stows the body only when
+  `$64A7 = 1` (`$4299` before the `$429E` slot test); with two or three
+  candidates the body stays and the latch stays set (7 replayed kills);
+* `$6562` stays up for the whole episode (runs of 260-980 passes), not one
+  pass per wound.
+
+**What the remake did.** It landed the move first and ran the encounter in
+the new room on the arrival pass (23 of 28 meetings attacked at once, the
+rest walked out), dropped a pending surface move on a hold, had no duct
+encounter, stowed every kill, and treated `$6562` as a one-pass cue.
+
+**Action:** `core/alien.py` - `Alien.met_crew` (`$64A3`) and
+`Alien.dispatched` (`$6517` from the Alien); `advance_alien` tests the latch
+before landing (hold 40 + `alien_encounter`, nothing else) and otherwise takes
+the ordinary turn; `alien_encounter` is `$413C-$4292` (roll first, duct
+branch, single-candidate latch clear and stow). `core/sim/__init__.py` -
+`_reset_attack_state` at step 3.75 on `$6517` passes; `_attack_sequence_active`
+reads `Alien.attack_sequence`. Not modelled yet, each with its box: the
+`$64A0` half of the gate and the `$8CAC-$8CC0` side path (A6), the
+selected-character 20-pass timer `$8D20` (A2), the third caller `$7E5A`
+(A2), the `$4AA4` clear on hull breach (E5). Two stale-latch cases are marked
+`[?]` in code: no victim on the surface (the ROM wounds whatever `$64A4-$64A6`
+still hold) and none in the ducting (`$4161`'s scan has no bound).
+
+**Measured** (16 + 16 runs x 4000 passes, `Archive/oracle-probes/A1/delay.py`,
+`out/oracle/A1/`): passes from a walk-in to the first hold - original {20: 8,
+60: 8}, remake before {0: 23, left first: 5}, remake after {60: 24, and 2
+duct-entry decisions the detector also counts}. Idle gate
+(`Archive/oracle-probes/gate.py`, `out/oracle/gate/`): before, 2 of 7 metrics
+outside the original's spread; after, 3 (surface-alone time 0.28 vs 0.42,
+duct-under-crew 0.060 vs 0.005, room changes 6.87 vs 7.97). Those belong to
+the remaining A boxes; A14 is the gate for them.
+
+Knock-on: every seeded game reroutes. `tools/winnability_sweep.py` over 16
+seeds: ORIGINAL 11 -> 12 won, UPDATED with the breach gates 4 -> 3 (seeds 0,
+2, 13), turn-based UPDATED at ap=5 5 -> 3 (seeds 11, 12, 14); the two pinned
+tests in `tests/test_winnability.py` moved to seeds 0 and 11. UPDATED stays
+below DEC-044's 30-60% band - box Z3, the owner's call.
+`tests/test_remake_android.py` now raises `$6562` through
+`Alien.attack_sequence` instead of the old one-pass cue.

@@ -523,7 +523,10 @@ def test_the_android_does_not_attack_during_an_attack_sequence() -> None:
     # $5309: with the latch up it wanders instead, and nobody is hurt.
     sim = staged()
     before = sim.state.crew["ripley"].health
-    sim.state.sound_cues.append(SoundCue(ATTACK_ALERT, crew_id="ripley"))
+    # DISC-330: `$6562` is `Alien.attack_sequence`, raised by
+    # `reset_attack_state` for the whole episode (no longer the one-pass cue).
+    assert sim.state.alien is not None
+    sim.state.alien.attack_sequence = True
     assert sim._attack_sequence_active()
     start = sim.state.crew["ash"].room_id
     sim._apply_android_attack()

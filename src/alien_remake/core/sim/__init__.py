@@ -37,6 +37,7 @@ from collections import deque
 from .. import constants, gamedata_snapshot
 from ..alien import (
     JONES_ROLL_SIDES,
+    Alien,
     add_room_damage,
     advance_alien,
     jones_dest,
@@ -495,21 +496,51 @@ class Simulation(OrderMixin, SpecialsMixin):
             return
 
     def _attack_sequence_active(self) -> bool:
-        """Is `$6562` raised this pass? — **[C $8CD9/$8C85] PV-12/D-165.**
+        """Is `$6562` raised? — **[C $8CD9/$8C85] PV-12/D-165, DISC-330.**
 
-        `$8CD9 INC $6562` fires as an Alien/crew encounter begins and
-        `reset_attack_state ($8C85 STA $6562` = 0`)` clears it on the next
-        move pass, so the latch is live for exactly one pass. The remake
-        already emits `ATTACK_ALERT` on that same event and wipes
-        `state.sound_cues` at the top of each `advance`, so the presence of
-        that cue is the latch — no extra state required.
+        `$6562` is written only by `reset_attack_state`: `$8C85` clears it and
+        `$8CD9 INC` raises it again whenever crew are still with the Alien,
+        so it stays up for the whole episode (measured: unbroken runs of
+        260-980 passes in the original), not one pass per wound as this used
+        to assume. `Alien.attack_sequence` is that cell.
 
         Note `check_6562 ($8E32)` **loads `$6562` and then falls into an
         unconditional `JMP $8E39`**, so its own guard is dead code: the
         tracker scan runs during an attack sequence regardless. That is
         modelled by simply not gating `_scan_trackers` on this.
         """
-        return any(cue.effect == ATTACK_ALERT for cue in self.state.sound_cues)
+        alien = self.state.alien
+        return alien is not None and alien.attack_sequence
+
+    def _reset_attack_state(self, alien: Alien) -> None:
+        """`reset_attack_state ($8C80)`'s latch half — **DISC-330.**
+
+        ::
+
+            8C82  STA $64B6 / STA $6562 = 0
+            8C9B  JSR find_crew_with_alien   ; $8C49: slot 1-7 with the same
+                                             ; $7935, the same $6501, hp >= 2
+            8CA0  BNE $8CD9                  ; found
+            8CA2  LDA $64A3 / BEQ / STA $64A3 = 0
+            8CD9  INC $6562 / $8CDE STA $64A3 = 1
+
+        Not modelled: the `$8CAC-$8CC0` side path (with `$6564` and `$64A0`
+        also set it clears both and `JMP $4068`) - `$64A0` belongs to the hunt
+        roll (box A6); and `begin_active_seq`'s 20-pass timer for the selected
+        character (`$8CE1`/`$8D20`, box A2).
+        """
+        alien.attack_sequence = False                          # $8C85
+        found = any(
+            c.alive and c.room_id == alien.room_id
+            and c.in_duct == alien.in_duct
+            and c.health >= constants.CREW_INCAPACITATED_BELOW
+            for c in self.state.crew.values()
+        )
+        if found:
+            alien.attack_sequence = True                       # $8CD9 INC $6562
+            alien.met_crew = True                              # $8CDE STA $64A3
+        else:
+            alien.met_crew = False                             # $8CA9
 
     def _apply_android_attack(self) -> None:
         """The **revealed** android's own turn — **[C $52F1] D-152**.
@@ -898,6 +929,8 @@ class Simulation(OrderMixin, SpecialsMixin):
         # character's `$64EE,Y`, before anything reads it, so orders, the panic
         # branch and the android's turn all agree on whose turn this is.
         self._due = self._pump_characters()
+        if self.state.alien is not None:
+            self.state.alien.dispatched = False    # `$7216` clears `$6517`
         # Snapshot positions so the movement blip can be raised the way the ROM
         # raises it — on a *completed* move (see step 3.8).
         alien0 = self.state.alien.room_id if self.state.alien is not None else None
@@ -977,6 +1010,17 @@ class Simulation(OrderMixin, SpecialsMixin):
             ):
                 self._apply_android_attack()
             self._reveal_android()
+
+        # 3.75) **[C $72F1-$72F9] DISC-330 - `reset_attack_state`, at the end of
+        #       a pass on which the Alien took an ordinary turn or a crew
+        #       countdown ran out (`$6517`).**
+        alien = self.state.alien
+        if (
+            self.state.phase is GamePhase.RUNNING
+            and alien is not None and alien.alive and alien.room_id is not None
+            and (alien.dispatched or self._due)
+        ):
+            self._reset_attack_state(alien)
 
         # 3.8) The movement blip. **[C $8C80]** `reset_attack_state` is called
         #      from the two movement paths (`$72F9`, `$7E5A`) and always plays

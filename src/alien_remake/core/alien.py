@@ -286,9 +286,26 @@ class Alien:
     #: not enter a duct (`$89CE`/`$8A90`), and moves on the 20-tick pursuit
     #: timer. A wounded Alien stops eating the ship and comes after you.
     hunting: bool = False
-    #: The ROM's `$6562` — an attack sequence is on screen (`$8CD9 INC $6562`,
-    #: cleared by `reset_attack_state $8C80`). Corrosion is off while it is.
+    #: The ROM's `$6562` — an attack sequence is on screen. **DISC-330:** it is
+    #: written only by `reset_attack_state $8C80` (`$8C85` clears it, `$8CD9
+    #: INC` raises it again when crew are with the Alien), so it stays up for
+    #: the whole episode, holds included. Corrosion is off while it is.
     attack_sequence: bool = False
+    #: **The ROM's `$64A3` — the encounter latch (DISC-330).** `alien_tick`
+    #: tests it at `$8AD7` on expiry, *before* landing anything: set, the
+    #: Alien holds and attacks in the room it is in (`$8AE1 JMP $413C`).
+    #: It is written by `reset_attack_state` at the END of a pass on which
+    #: the Alien took an ordinary turn or a crew countdown ran out (`$72F1
+    #: LDA $6517`): `$8CDE` sets it when `find_crew_with_alien $8C49` finds
+    #: someone with health >= 2 in the same room and the same duct state,
+    #: `$8CA9` clears it when nobody is there. `$429B` also clears it when a
+    #: single-candidate attack kills. So the Alien attacks crew who were with
+    #: it at the end of its previous turn, one expiry after it met them.
+    met_crew: bool = False
+    #: Set by `advance_alien` on a pass that took the ordinary turn (`$8B62
+    #: STA $6517`, burst included); `Simulation.advance` reads it for the
+    #: `$72F1` gate and clears it at the top of every pass.
+    dispatched: bool = False
     #: **DISC-325/DEC-046 — a fractional-rate accumulator, not the ROM's own
     #: state.** The ROM's `guard_6562` is unconditional: eligible means it
     #: corrodes, every time, `+1`. `corrode_rate` (a caller-supplied fraction,
@@ -584,7 +601,7 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
     # roll.** Every rejected outcome does `JMP $89C4` and rolls again:
     #
     #   `$89CE BNE $89C4`  — refuse the duct while a move is already in flight
-    #   `$89D5 BEQ $89C4`  — refuse the duct from room $22 (SHUTTLEBAY)
+    #   `$89D5 BEQ $89C4`  — refuse the duct from room $22 (NARCISSUS)
     #   `$8A04 JMP $89C4`  — **refuse a destination equal to the Alien's own
     #                        room** (`$89FF CPX $64E6`)
     #
@@ -600,7 +617,16 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
     # this room's grille is still in place.** An open grille makes the Alien
     # four times likelier to take the duct (25% vs 6.25%) and narrows the
     # spread of its surface destinations. See `constants` for the full table.
-    shut = _grille_is_shut(ship, alien.room_id)
+    #
+    # **[C $65DB/$8698] DISC-329 — the NARCISSUS's `$8676` byte is 1 for good.**
+    # New-game init copies the 35-byte template `$869A` into `$8676`
+    # (`$65DB`, Y = 0..$22); the remake models a Grille object only where the
+    # deck plan draws one, but the chooser reads the byte. Room $22's byte is
+    # 1 and nothing clears it (the duct tables stop at room 33, so no grille
+    # there is ever burst), so the NARCISSUS always takes the grille-shut
+    # bands. CORRIDOR_6's byte is 0 (no grille drawn), so it takes the open
+    # path, which is what `_grille_is_shut` already returns for it.
+    shut = _grille_is_shut(ship, alien.room_id) or alien.room_id == _NARCISSUS_SLUG
     duct_at = (
         constants.ALIEN_DUCT_THRESHOLD_GRILLE_SHUT if shut
         else constants.ALIEN_DUCT_THRESHOLD_GRILLE_OPEN
@@ -619,18 +645,23 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
     for _ in range(_MAX_MOVE_ROLLS):
         roll = rng.randrange(constants.ALIEN_ROLL_SIDES)
         if roll >= duct_at:
-            if alien.room_id == _NARCISSUS_SLUG:
-                continue                       # `$89D0-$89D5` re-roll
-            if _room_has_grille(ship, alien.room_id):
-                # [C $89D7] It wants the duct: target this room with bit 7 set
-                # and arm 40. It is still standing here until that runs out;
-                # on arrival a shut grille is burst (`$8BB4`) or it slips in
-                # (`$8BBB STA $6501`).
-                alien.dest_id = alien.room_id  # $89DD STA $64E6 (+$80)
-                alien.dest_in_duct = True
-                alien.timer = constants.ALIEN_DUCT_TICKS   # $89E0 LDA #$28
-                return
-            continue                           # no grille here: roll again
+            if shut and alien.room_id == _NARCISSUS_SLUG:
+                continue                       # `$89D0-$89D5` re-roll (shut path only)
+            if not _room_has_grille(ship, alien.room_id) and not ship.duct_exits(
+                    alien.room_id):
+                # Not the ROM: a synthetic test map with no ducting here at
+                # all. Every room of the real ship has duct-table rows.
+                continue
+            # [C $89D7] It wants the duct: target this room with bit 7 set and
+            # arm 40. There is no "does this room have a grille" test anywhere
+            # in `$89B4-$8A71` (DISC-329): from CORRIDOR_6, whose `$8676` byte
+            # is 0, the open path `$8A3D JMP $89D7` takes it like any other.
+            # It is still standing here until the 40 runs out; on arrival a
+            # shut grille is burst (`$8BB4`) or it slips in (`$8BBB STA $6501`).
+            alien.dest_id = alien.room_id      # $89DD STA $64E6 (+$80)
+            alien.dest_in_duct = True
+            alien.timer = constants.ALIEN_DUCT_TICKS   # $89E0 LDA #$28
+            return
         # Real ship: the game's own route tables (§8.10); synthetic maps without
         # them fall back to the compass approximation.
         dest = _route_dest(ship, alien.room_id, roll, bounds)
@@ -665,8 +696,8 @@ def _begin_action(ship: ShipMap, alien: Alien, rng: random.Random) -> None:
         else:
             alien.timer = constants.ALIEN_MOVE_TICKS          # `$89F2` #$3C
         return
-    # Every roll wanted a duct this room does not have. The ROM would spin
-    # here; hold position instead of looping forever, and try again next action.
+    # Unreachable on the real ship (no room refuses every roll). On a synthetic
+    # map with no ducting the loop could spin; hold position instead.
     alien.dest_id = None
     alien.timer = constants.ALIEN_MOVE_TICKS
 
@@ -728,8 +759,36 @@ def advance_alien(
             return
 
     # --- one alien action pass ------------------------------------------
+    # **[C $8AD7-$8AE1] DISC-330 — the encounter gate is a LATCH, read before
+    # anything lands.**
+    #
+    #     8AD7  LDA $64A3 / BEQ $8AE4     ; latch clear -> ordinary turn
+    #     8ADC  LDA $64A0 / BNE $8AE4
+    #     8AE1  JMP $413C                 ; latch set -> hold and attack
+    #
+    # `$64A3` is written by `reset_attack_state` at the END of an earlier pass
+    # (`Simulation._reset_attack_state`), so the Alien attacks crew who were
+    # with it then, in the room it is already standing in. On the pass it
+    # walks in on crew it takes an ordinary turn and dispatches its next move;
+    # the latch rises at the end of that pass and the hold starts at the next
+    # expiry. Measured on the original: 15 of 15 meetings, then the first
+    # `$413C` 20 or 60 passes later, never on the arrival pass (the remake
+    # attacked on arrival). `$413C` never writes `$64E6`, so whatever move was
+    # pending stays pending through every hold and is taken on the first
+    # ordinary turn after the latch drops. An encounter pass does not move and
+    # does not corrode (0 of 276 in the original).
+    #
+    # Not modelled here: the `$64A0` half of the gate (set with `$64B4` by the
+    # hunt roll `$4CB5`, box A6) - an idle, unhurt Alien never has it set.
+    if alien.met_crew:
+        alien.timer = constants.ALIEN_ENCOUNTER_HOLD_TICKS   # $413C LDA #$28
+        alien_encounter(state, alien, rng)
+        return
+    # `$8AE4` - the ordinary turn. `$8B62 STA $6517`: this pass counts for the
+    # `$72F1` gate (the grille-burst path below included).
+    alien.dispatched = True
     # Land whatever move was in flight (`alien_arrive $5B56`).
-    # `$8B03 LDA $7935 / CMP $64E6 / BEQ $8B13 INC $6563` — the corrosion flag
+    # `$8B03 LDA $7935 / CMP $64E6 / BEQ $8B13 INC $6563` - the corrosion flag
     # rises only when the Alien's room equals its **destination**, i.e. it did
     # not move this dispatch. Moving in does not corrode; lingering does.
     # `$89B1 JSR guard_6562` runs at the top of the dispatch, so corrosion is
@@ -741,7 +800,7 @@ def advance_alien(
         and not alien.attack_sequence      # `$8EBD LDA $6562 / BNE rts`
         and not alien.hunting              # `$89AF LDX $64B4 / BNE`
     )
-    alien.hunting = False                  # `$8A09` — the latch is spent
+    alien.hunting = False                  # `$8A09` - the latch is spent
     arrived = alien.dest_id is None or alien.dest_id == alien.room_id
     # The duct state this move lands in (`$64E6` bit 7); a held position
     # (no target) keeps the current one.
@@ -749,55 +808,14 @@ def advance_alien(
     if alien.dest_id is not None:
         alien.room_id = alien.dest_id
     alien.dest_id = None
-    # P-6: `in_duct` is not cleared unconditionally — the Alien travels
-    # duct-to-duct and only surfaces when its own roller says to (`$8A92`),
-    # or after bursting a grille. The flag still holds the state it was in
-    # *before* this arrival: an Alien that decided to duck into a vent is
-    # still in the room for the encounter check below (`$8AD7` runs before
-    # `$8B5D` applies the crossing).
-    surfaced = not alien.in_duct
-    if surfaced and _resolve_surface_action(
-        ship, state, alien, rng, corrode=corrode, corrode_rate=corrode_rate
-    ):
-        # **[C $8AE1] D-188 - after meeting crew the Alien STAYS PUT.**
-        # `alien_tick` reaches the encounter with a **JMP**, not a JSR::
-        #
-        #     8AD7  LDA $64A3 / BEQ $8AE4     ; nobody here -> ordinary turn
-        #     8ADC  LDA $64A0 / BNE $8AE4
-        #     8AE1  JMP $413C                 ; met crew -> jump away
-        #     8AE4  ...clear $6563, redraw, then pick the next move...
-        #
-        # so an encounter pass never reaches `$8AE4` and never dispatches a
-        # move. `$413C`'s own first act is `LDA #$28 / STA $64EE` - it re-arms
-        # the timer to **40 passes (~5 s)** and returns. The creature holds the
-        # room for that long before taking a normal turn.
-        #
-        # The remake fell straight through to `_begin_action` and chose a new
-        # destination on the same pass, so it hit someone and immediately
-        # walked out - exactly what the player reported. The hold applies on a
-        # **miss** too: `$413C` re-arms before `$4152`'s roll is even taken.
-        #
-        # `$413C` never writes `$64E6`, so a pending duct entry survives the
-        # hold: the Alien keeps meaning to go into the vent, and tries again
-        # each time the hold runs out - while crew stay, it stays (DISC-327).
-        alien.dest_id = alien.room_id if lands_in_duct else None
-        alien.dest_in_duct = lands_in_duct
-        alien.timer = constants.ALIEN_ENCOUNTER_HOLD_TICKS
-        # `$8CD9 INC $6562` — the ATTACK panel is up, so the next pass does not
-        # corrode. `reset_attack_state ($8C80)` clears it when the sequence ends.
-        alien.attack_sequence = True
-        return
+    # `$8AFE LDA $6501 / BNE $8B16`: no corrosion while still in the ducting
+    # (the pre-crossing flag).
+    if corrode and not alien.in_duct:
+        _corrode(state, alien, corrode_rate)
     # `$8AE4`: `STY $6563` clears the flag, then `$8B13 INC $6563` re-raises it
-    # only when `$7935 == $64E6` — the Alien sat still rather than moving in.
-    # An encounter pass returned above without reaching here, so it leaves the
-    # flag alone: **the Alien does not corrode the room it is holding after
-    # meeting crew**, which is the state the remake used to corrode hardest in.
-    # `$8AFE LDA $6501 / BNE $8B16` skips the re-raise while it is still in
-    # the ducting (the pre-crossing flag), so it never corrodes the room it
-    # has only just come out into.
+    # only when `$7935 == $64E6` - the Alien sat still rather than moving in.
     alien.corrode_pending = arrived and not alien.in_duct
-    alien.attack_sequence = False          # `reset_attack_state ($8C80)`
-    # **[C $8B5D] DISC-327 — the duct crossing lands here, on arrival.**
+    # **[C $8B5D] DISC-327 - the duct crossing lands here, on arrival.**
     #
     #     8B65  LDA $6501 / BEQ $8BA4   ; on the surface?
     #     8B6D  CMP #$80 / BCC $8B7E    ; in the ducts, target without bit 7:
@@ -818,130 +836,131 @@ def advance_alien(
     return
 
 
+def _corrode(state: GameState, alien: Alien, corrode_rate: float) -> None:
+    """`guard_6562 ($8EBD)`'s `INC $653F,X` on the Alien's room.
+
+    **DISC-325/DEC-046: `corrode_rate` is not 1.0 even here, under
+    ORIGINAL.** See `constants.ALIEN_CORRODE_RATE`'s own comment;
+    `corrode_credit` accumulates the fractional rate smoothly.
+    """
+    assert alien.room_id is not None
+    alien.corrode_credit += corrode_rate
+    if alien.corrode_credit >= 1.0:
+        add_room_damage(state, alien.room_id, constants.ROOM_DAMAGE_ALIEN_PER_ACTION)
+        alien.corrode_credit -= 1.0
+
+
 def _resolve_surface_action(
     ship: ShipMap, state: GameState, alien: Alien,
     rng: random.Random | None = None, *, corrode: bool = True,
     corrode_rate: float = constants.ALIEN_CORRODE_RATE,
 ) -> bool:
-    """Corrosion + encounter for one action the Alien spends on the surface.
+    """Corrosion, then the encounter, in the Alien's current room.
 
-    ``rng`` is required for the encounter (D-177: `$4152`'s attack roll and
-    `$41B8`/`$41C4`'s victim pick). Callers without one get the corrosion
-    only, which is what the old signature effectively did.
-
-    Returns **True if the encounter path was entered at all** - i.e. the Alien
-    met co-located crew - whether or not the attack roll then landed. `$413C`
-    re-arms the timer before `$4152` rolls, so the hold happens either way
-    and the caller needs to know (D-188).
+    A convenience for tests and tools. `advance_alien` itself never does both
+    on one pass any more (DISC-330): an ordinary turn may corrode, an
+    encounter pass never does. Returns `alien_encounter`'s result (False
+    without an ``rng``).
     """
     assert alien.room_id is not None
-
-    # Acid blood / tearing. `guard_6562 ($8EBD)` does `INC $653F,X` for the
-    # Alien's room behind three gates: no attack sequence on screen (`$6562`),
-    # the Alien not in a duct (`$6501`), and **`$6563` set** — which `$8B13`
-    # raises only when the Alien is sitting at its destination rather than
-    # moving into it. The creature corrodes a room it **lingers in**, not every
-    # room it passes through.
-    #
-    # This matters more than it looks. Corroding on every action instead
-    # breached a room every ~500-2000 ticks with nobody doing anything, which
-    # put the kill route out of reach: the ship died long before 50 damage
-    # could be dealt.
-    #
-    # **DISC-325/DEC-046: `corrode_rate` is not 1.0 even here, under
-    # ORIGINAL.** See `constants.ALIEN_CORRODE_RATE`'s own comment - the
-    # ROM's own "+1, every eligible action" was found, after everything else
-    # about this gate was independently confirmed correct, to still run
-    # ~1.4x hotter than the disk's own measured rate. `corrode_credit`
-    # accumulates the fractional rate smoothly rather than in lumps.
     if corrode:
-        alien.corrode_credit += corrode_rate
-        if alien.corrode_credit >= 1.0:
-            add_room_damage(
-                state, alien.room_id, constants.ROOM_DAMAGE_ALIEN_PER_ACTION
-            )
-            alien.corrode_credit -= 1.0
-
-    # Encounter resolution in the (possibly new) room; odds are [?]. Fear rises
-    # only for crew who actually share the Alien's room (a decoded stressor,
-    # DISASSEMBLY §8.9); mere adjacency does not frighten (that was an invention).
-    # **DIRECTION CORRECTED (D-059).** This used to *raise* the value for
-    # merely sharing a room with the Alien. The value is **composure** (high =
-    # calm), and the ROM's only Alien-related site is `$4230`, which
-    # **decrements** — and does so when the Alien actually *wounds* someone,
-    # not on proximity alone. Applied on the wound path below instead.
-
-    # A landed attack **wounds** rather than kills: `DEC $7D45,X`, with
-    # incapacitation following only once health falls below the floor (see
-    # `CrewMember.wound`).
-    #
-    # **[C $4152-$41F7] It is doubly random and wounds exactly one.**
-    # `$4155 CMP #$07 / BCC rts` means the Alien does nothing at all on 7 of 16
-    # actions; when it does act, one victim is chosen from the co-located
-    # candidates. A crowded room therefore spreads the same single wound rather
-    # than multiplying it. There is no "armed crew are exempt" rule — nothing on
-    # this path looks at what anyone carries — though an armed crew member can
-    # still fight back with their own ATTACK order.
-    #
-    # `alien_wound_crew ($5354)` is a misnomer and is *not* this routine: both
-    # its callers pass `$64C3`, the android's slot.
-    #
-    # Derivation: DISCOVERIES D-177.
+        _corrode(state, alien, corrode_rate)
     if rng is None:
-        return False                 # a caller with no rng cannot roll
-    # Candidates first: `$413C` is only *reached* when `alien_tick ($8AD7)`
-    # finds `$64A3` set, and `$8CDC` sets that when the Alien has actually met
-    # crew. So an empty room never gets as far as `$4152`'s roll - collecting
-    # first keeps the RNG sequence aligned with the machine's.
-    candidates = [
-        c for c in state.crew.values()
-        if c.alive
-        and c.room_id == alien.room_id
-        and not c.in_duct                                   # $4189 $6501,Y
-        and c.health >= constants.CREW_INCAPACITATED_BELOW  # $418E CMP #$02
-    ][: constants.ALIEN_VICTIM_SLOTS]                       # $64A4-$64A6
-    if not candidates:
         return False
+    return alien_encounter(state, alien, rng)
+
+
+def alien_encounter(state: GameState, alien: Alien, rng: random.Random) -> bool:
+    """The Alien attacks the crew it shares its position with - **[C $413C].**
+
+    Reached only through the `$64A3` latch (`$8AE1 JMP $413C`); the caller
+    has already re-armed the 40-pass hold (`$413C LDA #$28 / STA $64EE`).
+    Returns True when a wound landed.
+
+    * `$4152 JSR rng / CMP #$07 / BCC rts` - nothing at all on 7 of 16. The
+      roll comes **first**, before anyone is looked for.
+    * **In the ducting** (`$415A LDA $6501 / BEQ $4185`, DISC-330 / A5 lands
+      separately): the first crew member in the ducting at the same room with
+      health >= 2 is the victim, and `$417E` forces the candidate count
+      `$64A7` to 1.
+    * **On the surface** (`$4185-$41A7`): every crew member on the surface in
+      the room with health >= 2 is a candidate (`$64A7` = how many); one is
+      wounded - `$41AA` one, `$41B8 rng / LSR` of two, `$41C4` banded of three
+      or more. A crowded room shares the single wound.
+
+    Fear: composure drops only when the wound leaves exactly 3 health
+    (`$4227 CMP #$03`). There is no "armed crew are exempt" rule.
+    `alien_wound_crew ($5354)` is a misnomer and is *not* this routine: both
+    its callers pass `$64C3`, the android's slot. Derivation: D-177, DISC-270.
+    """
+    assert alien.room_id is not None
     if rng.randrange(constants.ALIEN_ROLL_SIDES) < constants.ALIEN_ATTACK_ROLL_AT_LEAST:
-        # The roll missed - but `$413C` already re-armed `$64EE` to 40
-        # *before* `$4152`, so the Alien still holds the room (D-188).
-        return True                                         # $4157 BCS
-    if len(candidates) == 1:
-        victim = candidates[0]                              # $41AA CPX #$01
-    elif len(candidates) == 2:
-        victim = candidates[rng.randrange(2)]               # $41B8 LSR
+        return False                                        # $4157 BCS / $4159 RTS
+    if alien.in_duct:
+        # [C $415F-$4182] The duct branch - wired in by box A5.
+        victims = [
+            c for c in state.crew.values()
+            if c.alive and c.in_duct and c.room_id == alien.room_id
+            and c.health >= constants.CREW_INCAPACITATED_BELOW
+        ][:1]
+        n_candidates = 1                                    # $417E STA $64A7 = 1
+        if not victims:
+            # [?] A stale latch with nobody left: `$4161`'s scan has no bound
+            # and runs on past slot 7. Unmeasured; nobody is wounded here.
+            return False
+        victim = victims[0]
     else:
-        roll = rng.randrange(constants.ALIEN_ROLL_SIDES)    # $41C4
-        lo, hi = constants.ALIEN_VICTIM_BANDS
-        victim = candidates[0 if roll < lo else 1 if roll < hi else 2]
+        candidates = [
+            c for c in state.crew.values()
+            if c.alive
+            and c.room_id == alien.room_id
+            and not c.in_duct                                   # $4189 $6501,Y
+            and c.health >= constants.CREW_INCAPACITATED_BELOW  # $418E CMP #$02
+        ]
+        n_candidates = len(candidates)                      # $41A7 STX $64A7
+        slots = candidates[: constants.ALIEN_VICTIM_SLOTS]  # $64A4-$64A6
+        if n_candidates == 1:
+            victim = slots[0]                               # $41AA CPX #$01
+        elif n_candidates == 2:
+            victim = slots[rng.randrange(2)]                # $41B8 LSR
+        else:
+            roll = rng.randrange(constants.ALIEN_ROLL_SIDES)  # $41C4
+            if not slots:
+                # [?] A stale latch (crew gone without a `$6517` pass): the
+                # ROM wounds whatever `$64A4-$64A6` still hold. Unmeasured;
+                # the roll is consumed and nobody is wounded here.
+                return False
+            lo, hi = constants.ALIEN_VICTIM_BANDS
+            idx = 0 if roll < lo else 1 if roll < hi else 2
+            victim = slots[min(idx, len(slots) - 1)]
 
     victim.wound(constants.ALIEN_WOUND_AMOUNT)              # $41F7 DEC $7D45,X
-    # **[C $41C4 alien_attacks_crew] "ALIEN WOUNDS <crew>" - the only feedback
-    # this event had before now was the `ATTACK_ALERT` sound cue below; there
-    # was no text at all.** Same row-24 banner mechanism DISC-231 already
-    # built for the other transient notices.
+    # **[C $41C4 alien_attacks_crew] "ALIEN WOUNDS <crew>"** - the same row-24
+    # banner mechanism DISC-231 built for the other transient notices.
     state.notice = constants.NOTICE_ALIEN_WOUNDS.format(name=victim.name)
     state.notice_ticks = constants.NOTICE_TICKS
     # **[C $4227 `CMP #$03 / BNE $4206`] the composure hit is gated on the new
-    # health being exactly 3**, not taken on every wound. So a crew member pays
-    # one composure crossing out of O.K. and nothing for the wounds after it.
-    # Docking every time made crews panic roughly four times too fast.
-    # Derivation: DISCOVERIES DISC-270, D-059.
+    # health being exactly 3** (DISC-270, D-059).
     if victim.health == constants.COMPOSURE_HIT_HEALTH_EXACTLY:
         victim.bump_fear(constants.COMPOSURE_HIT_ALIEN_ATTACK)
-    # [C $8CD9-$8CF3] D-090: reaching the attack sequence raises the siren +
-    # the five-sprite animation - but only for the *selected* character
-    # (`$8CE1 CPY $64FB`). The cue is raised unconditionally here and gated at
+    # [C $8CD9-$8CF3] D-090: the siren + five-sprite animation, gated at
     # presentation time by `sound.audible`.
     state.sound_cues.append(SoundCue(ATTACK_ALERT, crew_id=victim.id))
-    # **[C $4292/$599E] P2-17 - the Alien carries its kill away.**
-    # `alien_death_effects` stows the victim when the slot is free
-    # (`$429E LDA $64DC / BNE skip`); `stow_char` parks their location at the
-    # off-map sentinel `$BB`. `restore_stowed_char` puts them back later,
-    # inside the ducting wherever the Alien then is.
-    if not victim.alive and state.stowed_crew_id is None:
-        state.stowed_crew_id = victim.id
-        victim.room_id = None
+    if not victim.alive:
+        # **[C $4292-$42A3] alien_death_effects - DISC-330.** Only with exactly
+        # one candidate (`$4292 LDA $64A7 / CMP #$01 / BNE $42A6`):
+        #
+        #     4299  STA $64A3 = 0      ; the latch drops - before the stow test
+        #     429E  LDA $64DC / BNE    ; stow slot busy -> no stow
+        #     42A3  JSR stow_char      ; P2-17: the Alien carries its kill away
+        #
+        # With two or three candidates the body stays in the room and the
+        # latch stays set; the next `reset_attack_state` recomputes it.
+        if n_candidates == 1:
+            alien.met_crew = False
+            if state.stowed_crew_id is None:
+                state.stowed_crew_id = victim.id
+                victim.room_id = None
     return True
 
 

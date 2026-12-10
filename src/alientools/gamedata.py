@@ -391,6 +391,35 @@ def _bytes_at(body: bytes, addr: int, length: int) -> tuple[int, ...]:
     return tuple(body[addr - LOAD_ADDRESS : addr - LOAD_ADDRESS + length])
 
 
+#: **[C $6640-$664A] DISC-328 — the route tables as the game plays them.**
+#: New-game init (`$6598`, the game reset) ends with `LDA #$20 / STA $7A5C /
+#: STA $7A80 / LDA #$22 / STA $7A5A` before any play, and `$664A` is the only
+#: writer of `$7A5A`. Only that store changes a value: table 0's SHUTTLEBAY
+#: row is `$21` (SHTTLSTORE) in the image and `$22` (NARCISSUS) in play, which
+#: every reader of `$7A3A,Y` sees — the Alien's surface move (`$89EC`,
+#: `$8A44`), Jones (`$897E`), the tracker (`$8DB6`) and the MOVE TO menu
+#: (`$7868`). The launch-with-the-Alien-aboard patch at `$5C25-$5C2F` is not
+#: an init write and is not applied here.
+ROUTE_INIT_PATCHES: tuple[tuple[int, int], ...] = (
+    (0x7A5C, 0x20), (0x7A80, 0x20), (0x7A5A, 0x22),
+)
+
+
+def _patch_routing(
+    tables: tuple[tuple[int, ...], ...],
+) -> tuple[tuple[int, ...], ...]:
+    """Apply `ROUTE_INIT_PATCHES` to the decoded routing tables."""
+    out = [list(t) for t in tables]
+    for addr, value in ROUTE_INIT_PATCHES:
+        for i, base in enumerate(ROUTING_ADDRS):
+            if base <= addr < base + len(out[i]):
+                out[i][addr - base] = value
+                break
+        else:
+            raise GamedataError(f"init patch ${addr:04X} is outside the route tables")
+    return tuple(tuple(t) for t in out)
+
+
 def decode_deck_plan(body: bytes, addr: int) -> tuple[tuple[int, ...], ...]:
     """One deck plan as a 30x18 grid of screen codes.
 
@@ -654,9 +683,9 @@ def decode_gamedata(prg: bytes) -> GameData:
         # LDX #$22 / CPX $7935` proves the ROM expects the Alien to be there.
         # The duct tables really are 34 (their bases are 34 apart): there is no
         # ducting in the shuttle.
-        routing=tuple(
+        routing=_patch_routing(tuple(
             _bytes_at(body, addr, ROOM_COUNT) for addr in ROUTING_ADDRS
-        ),
+        )),
         ducts=tuple(
             _bytes_at(body, addr, MAPPED_ROOM_COUNT) for _, addr in DUCT_ADDRS
         ),
