@@ -1175,6 +1175,10 @@ ANDROID_OBEY_MIN_HEALTH = 4        # $528A CMP #$04; below it, panic instead
 # (`$52DA`), flashing the screen background: the tell. From then on `$526A`
 # sends the android down its activated path (`$52F1`) instead.
 ANDROID_REVEAL_ALIEN_DAMAGE = 6    # $52A7 CMP #$06
+#: [C $52DE LDA #$02] the android's countdown after its reveal (DISC-339).
+ANDROID_REVEAL_TICKS = 2
+#: [C $53DB LDA #$32] the android's countdown after it wounds someone.
+ANDROID_ATTACK_TICKS = 0x32
 ANDROID_REVEAL_MIN_HEALTH = 2      # $52C3 CMP #$02
 
 # **Panic-wander's own entry gate** ([C `resolve_char_move` $5170-$51EC],

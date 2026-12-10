@@ -430,13 +430,17 @@ class Simulation(OrderMixin, SpecialsMixin):
 
 
 
-    def _android_ignores_order(self, crew: CrewMember) -> bool:
-        """True when the android should silently discard this order ([C $5265]).
+    def _android_ignores_order(self, crew: CrewMember, order: Order | None = None) -> bool:
+        """True when the android does not carry out this order ([C $5265]).
 
-        The gate is precise: the crew member must **be the android**, share the
-        Alien's room *and* duct state (`$5272`/`$527A`), and still be healthy
-        (`$528A CMP #$04` — below that the ROM sends it to `char_wander`
-        instead, so it panics rather than stonewalls).
+        **DISC-339.** The gate only sees a *queued action* (`$5282 LDA
+        $650C,Y / BNE`): REMOVE GRILLE and ATTACK. A MOVE (or the grille
+        crossing) leaves `$650C` = 0 (`$7B07`, `$7B1C`) and goes to
+        `dispatch_char_action` (`$5287`) - obeyed even with the Alien there;
+        GET/LEAVE/USE act from the menu and never reach `$5265`. With a queued
+        action, sharing the Alien's room and duct state (`$5272`/`$527A`):
+        health >= 4 drops the order (`$5294`), below 4 it panics instead
+        (`$5291 JMP char_wander`, done here).
         """
         if crew.id != self.state.android_id:
             return False
@@ -445,12 +449,24 @@ class Simulation(OrderMixin, SpecialsMixin):
         # `dispatch_char_action`, so a revealed android obeys nothing at all.
         if self.state.android_revealed:
             return True
+        if order is not None and order.type not in (
+            OrderType.ATTACK, OrderType.REMOVE_GRILL,
+        ):
+            return False                                       # $5282 BNE not taken
         alien = self.state.alien
         if alien is None or alien.room_id != crew.room_id:
             return False
         if crew.in_duct != getattr(alien, "in_duct", False):
             return False
-        return crew.health >= constants.ANDROID_OBEY_MIN_HEALTH
+        if crew.health < constants.ANDROID_OBEY_MIN_HEALTH:
+            self._char_wander(crew)                            # $5291
+        return True                                            # $5294 / $5291
+
+    def _android_with_alien(self, android: CrewMember) -> bool:
+        """`$5272-$5280`: same duct state and same room as the Alien."""
+        alien = self.state.alien
+        return (alien is not None and alien.room_id == android.room_id
+                and alien.in_duct == android.in_duct)
 
     def _reveal_android(self) -> None:
         """Set `$64CC` once the android is found out ([C $52A4-$52DA]).
@@ -488,6 +504,9 @@ class Simulation(OrderMixin, SpecialsMixin):
             # `$52DA STA $D021` — the same slot number goes to the background
             # register, recolouring every glyph's ink at once.
             state.background_colour = self._slot_of(android)
+            # `$52DE LDA #$02 / $52E0 STA $64EE,Y`: its first attack comes two
+            # passes later (DISC-339); `$52E3 JMP check_deferred_move`.
+            android.step_timer = constants.ANDROID_REVEAL_TICKS
             return
 
     def _attack_sequence_active(self) -> bool:
@@ -616,14 +635,9 @@ class Simulation(OrderMixin, SpecialsMixin):
             return
 
         def wander() -> None:
-            """`char_wander ($5203)` — the android's own escape/idle move."""
-            assert android is not None and android.room_id is not None
-            dest = panic_dest(
-                self.ship, android.room_id,
-                self.rng.randrange(constants.ALIEN_ROLL_SIDES),
-            )
-            if dest is not None:
-                android.room_id = dest
+            """`char_wander ($5203)` - re-arms 40 (`$5221`, DISC-339)."""
+            assert android is not None
+            self._char_wander(android)
 
         # **[C $5309] PV-12/D-165** — an attack sequence is in progress, so the
         # android does not press its own attack; it wanders. Checked before the
@@ -659,6 +673,14 @@ class Simulation(OrderMixin, SpecialsMixin):
             crew.wound()                    # $5345 -> alien_wound_crew ($5354)
             if not crew.alive:
                 self.state.just_collapsed.add(crew.id)         # $53A4 STA $64A9,X
+                crew.step_timer = 0                            # $53A9 STA $64EE,X
+                self._orders = deque(                          # $53AC STA $650C,X
+                    o for o in self._orders if o.crew_id != crew.id)
+                if self.state.selected_crew_id == crew.id:     # $53AF CPX $64FB
+                    self.state.selected_crew_id = None
+            # `$53DB LDA #$32 / STA $64EE,Y` (or `$53BC` for a selected victim):
+            # the android's next turn in 50 passes (DISC-339).
+            android.step_timer = constants.ANDROID_ATTACK_TICKS
             # **NOTE — this path does NOT touch `$64CC`.** The only writer is
             # `$52D7`, on the *reveal* path, and it stores `$7214` — the
             # acting slot, i.e. the android itself (D-126).
@@ -718,6 +740,8 @@ class Simulation(OrderMixin, SpecialsMixin):
                 continue                                          # $517A
             if crew.room_id is None:
                 continue
+            if crew.id == self.state.android_id:
+                continue      # $5168 CPY $64C3: the android's turn is $5265 (DISC-339)
             # **[C $5170] D-151** — this gate reads `$6571`, the EFFECTIVE
             # composure (base + companion support), not the bare base.
             composure = self.effective_composure(crew)
@@ -750,14 +774,22 @@ class Simulation(OrderMixin, SpecialsMixin):
             # to `continue` out and leave both intact, so a panicking crew
             # member in such a room kept obeying orders as if nothing had
             # happened. Standing still is faithful; carrying on is not.
-            self._orders = deque(
-                o for o in self._orders if o.crew_id != crew.id
-            )                                                   # $5205
-            crew.step_timer = constants.PANIC_WANDER_TICKS      # $5221
-            roll = self.rng.randrange(constants.ALIEN_ROLL_SIDES)
-            dest = panic_dest(self.ship, crew.room_id, roll)
-            if dest is not None:
-                crew.room_id = dest      # $521E — a no-op when it self-refers
+            self._char_wander(crew)
+
+    def _char_wander(self, crew: CrewMember) -> None:
+        """`char_wander ($5203)`: drop the pending order (`$5205`), re-arm the
+        countdown to 40 (`$5221`) and take one step of the Alien-style random
+        walk (`panic_dest`, `$5214-$524F`)."""
+        if crew.room_id is None:
+            return
+        self._orders = deque(
+            o for o in self._orders if o.crew_id != crew.id
+        )                                                       # $5205
+        crew.step_timer = constants.PANIC_WANDER_TICKS          # $5221
+        roll = self.rng.randrange(constants.ALIEN_ROLL_SIDES)
+        dest = panic_dest(self.ship, crew.room_id, roll)
+        if dest is not None:
+            crew.room_id = dest          # $521E - a no-op when it self-refers
 
 
     def _pump_characters(self) -> set[str]:
@@ -998,13 +1030,14 @@ class Simulation(OrderMixin, SpecialsMixin):
         # ground its roommate down to health < 2 in the first two minutes.
         if self.state.phase is GamePhase.RUNNING:
             android = self.state.crew.get(self.state.android_id or "")
-            if (
-                android is not None
-                and self.state.android_revealed
-                and self._turn_due(android)
-            ):
-                self._apply_android_attack()
-            self._reveal_android()
+            if android is not None and android.alive and self._turn_due(android):
+                if self.state.android_revealed:
+                    self._apply_android_attack()               # $526A -> $52F1
+                elif not android.in_duct and not self._android_with_alien(android):
+                    # **DISC-339:** the reveal test runs only on the android's
+                    # own turn, surfaced (`$529C`), and not when it shares the
+                    # Alien's room and duct state (`$5272-$5299` first).
+                    self._reveal_android()
 
         # 3.75) **[C $72F1-$72F9] DISC-330 - `reset_attack_state`, at the end of
         #       a pass on which the Alien took an ordinary turn or a crew

@@ -128,7 +128,7 @@ class OrderMixin(SimulationState):
         crew = self.state.crew[order.crew_id]
         if crew.room_id is None:
             return OrderOutcome.BLOCKED
-        if self._android_ignores_order(crew):
+        if self._android_ignores_order(crew, order):
             # [C $5294-$5299] D-080b: the pending action is zeroed and skipped.
             # No message and no refusal — the order simply evaporates, which is
             # what a player experiences as "it stopped responding to my input".

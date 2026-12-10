@@ -362,6 +362,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-336](#disc-336-the-alien-corrodes-the-room-it-lingers-in-in-the-same-pass-the-rate-is-the-rom-s-1-0) | 2026-12-08 | the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0 |
 | [DISC-337](#disc-337-jones-moves-before-the-alien-in-each-pass) | 2026-12-08 | Jones moves before the Alien in each pass |
 | [DISC-338](#disc-338-a-death-is-mourned-when-a-witness-s-turn-starts-beside-the-body) | 2026-12-08 | a death is mourned when a witness's turn starts beside the body |
+| [DISC-339](#disc-339-the-android-acts-only-on-its-own-turn-reveal-re-arms-2-a-hit-50-a-wander-40) | 2026-12-08 | the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -16712,3 +16713,44 @@ selects a character. Not modelled yet: the explosion writers (`$4A0C`,
 **Measured:** full suite passes; winnability re-swept (ORIGINAL 12/16, UPDATED
 gated 1 -> 3, turn-based 2 -> 3; the turn-based pin moved to seed 15). Idle
 gate unchanged (idle crew take no turns, so neither side mourns).
+
+## DISC-339 - the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40
+
+**Found:** 2026-12-08 by the oracle investigation (`android-turn-not-rearmed`,
+`android-reveal-only-on-its-turn`, `android-never-panics`,
+`android-never-panic-wanders`, `android-obeys-move-with-alien`); fixed
+2026-12-09.
+
+**What the original does.** The android's turn comes when its countdown runs
+out: `resolve_char_move $5168 CPY $64C3` sends it to `$5265`, past the
+composure gate (`$5170`) and the panic wander (`$51DF`), so it never panics
+like crew. Revealed (`$64CC` set, `$526A`): the `$52F1` path wounds someone
+and re-arms 50 (`$53DB`, or `$53BC` when the victim is the selected
+character, which also clears `$64FB`), or `char_wander`s (re-arm 40,
+`$5221`). Unrevealed: sharing the Alien's room and duct state
+(`$5272-$5280`), a queued action (`$650C,Y` != 0: REMOVE GRILLE, ATTACK) is
+dropped at health >= 4 (`$5294`) or turns into `char_wander` below 4
+(`$5291`), while a MOVE (`$650C` = 0) is dispatched as usual (`$5287`);
+inside a duct (`$529C`) it is an ordinary dispatch; otherwise the reveal test
+runs (`$52A4-$52DA`) and a reveal re-arms 2 (`$52DE/$52E0`), so the first
+attack comes two passes later. A victim that collapses gets `$64A9` set and
+its countdown and pending action cleared (`$53A4-$53AC`).
+
+**What the remake did.** It tested the reveal every pass, re-armed nothing
+(the revealed android acted once and froze), let the android panic-wander
+like crew, teleported it on a wander, and dropped every order - MOVE included
+- when it shared the Alien's room.
+
+**Action:** `core/sim/__init__.py` - the android's turn runs only when it is
+due (`_turn_due`): revealed -> `_apply_android_attack` (re-arms 50 / 40),
+unrevealed and surfaced and not with the Alien -> `_reveal_android` (re-arms
+2); `_android_ignores_order(crew, order)` gates only queued actions and wanders
+below health 4; `_apply_panic_wander` skips the android; one `_char_wander`
+for crew and android. Constants `ANDROID_REVEAL_TICKS` (2) and
+`ANDROID_ATTACK_TICKS` (`$32`). Not modelled: `reset_alien_turn $83F0` on a
+selected victim, and whether GET/LEAVE/USE by the android bypass the gate
+(they never reach `$5265` in the ROM, and the remake now lets them through).
+
+**Measured:** suite passes; winnability unchanged (12/16, 3/16, 3/16). The
+investigation's oracle runs gave the re-arm values (50, 40, 2) directly; the
+32-pass gaps it also saw belong to the room-capacity refusal (box C6).

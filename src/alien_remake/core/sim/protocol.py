@@ -67,7 +67,9 @@ class SimulationState:
     def _room_occupants(self, room_id: str, *, exclude: str | None = None) -> int:
         raise NotImplementedError
 
-    def _android_ignores_order(self, crew: CrewMember) -> bool:
+    def _android_ignores_order(
+        self, crew: CrewMember, order: Order | None = None,
+    ) -> bool:
         raise NotImplementedError
 
     def _catch_jones(self, crew_id: str | None) -> bool:
