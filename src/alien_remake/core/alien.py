@@ -456,6 +456,7 @@ def _raise_malfunction(
     # one blocking `delay_long` and then blanks row 24 in the same pass, so it
     # does not stay up: it expires with the row-24 hold like any notice.
     state.notice_ticks = constants.NOTICE_TICKS
+    state.freeze_request = True              # `$5616 JSR delay_long` (DISC-365)
 
 
 def spawn_alien(

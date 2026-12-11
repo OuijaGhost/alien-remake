@@ -142,6 +142,10 @@ class GameState:
     #: The room whose grille a crew member just removed, shown to a witness on
     #: the other side; blanked by the Alien's next ordinary turn (`$8AE4`).
     grille_witness_room: str | None = None
+    #: **[C $5616/$5BB3/$5C0C] DISC-365.** Raised with a banner the ROM shows
+    #: inside a blocking `delay_long`; the app freezes the game for it under
+    #: ORIGINAL and clears it either way.
+    freeze_request: bool = False
     corpse_viewer: str | None = None
     corpse_body: str | None = None
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.

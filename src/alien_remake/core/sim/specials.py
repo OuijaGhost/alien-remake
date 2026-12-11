@@ -173,7 +173,7 @@ class SpecialsMixin(SimulationState):
         if t is SpecialOptionType.FIGHT_FIRE:
             return self._fight_fire(option.crew_id)
         raise AssertionError(f"unhandled special option: {t}")  # pragma: no cover
-    def _post_notice(self, text: str) -> None:
+    def _post_notice(self, text: str, *, freeze: bool = False) -> None:
         """Show a transient row-24 banner — **[C $07C0 + `delay_long`].**
 
         The ROM writes the message, blocks in `delay_long ($561C)`, then blanks
@@ -182,6 +182,8 @@ class SpecialsMixin(SimulationState):
         """
         self.state.notice = text
         self.state.notice_ticks = constants.NOTICE_TICKS
+        if freeze:                           # DISC-365: shown inside delay_long
+            self.state.freeze_request = True
 
     def _fight_fire(self, crew_id: str | None) -> bool:
         """FIGHT FIRE (`$5889`) — **[C, D-066 2026-08-01]**, traced in full.
@@ -387,7 +389,7 @@ class SpecialsMixin(SimulationState):
         # with the Alien's location NARCISSUS (surface or duct), MOTHER refuses.
         alien = self.state.alien
         if alien is not None and alien.room_id == gamedata_snapshot.ROOM_SLUGS[0x22]:
-            self._post_notice(constants.NOTICE_MOTHER_REFUSES)   # $5B80
+            self._post_notice(constants.NOTICE_MOTHER_REFUSES, freeze=True)   # $5B80
             return False
         evac = self.ship.evac_rooms()
         survivors = [c for c in self.state.crew.values() if c.alive]
@@ -406,7 +408,7 @@ class SpecialsMixin(SimulationState):
                 return False                      # $5BD8
             return c.room_id not in evac
         if any(blocks_launch(c) for c in survivors):
-            self._post_notice(constants.NOTICE_MOTHER_REFUSES)   # $5B80
+            self._post_notice(constants.NOTICE_MOTHER_REFUSES, freeze=True)   # $5B80
             return False
         # **[C $5B1F check_mother_refuses] D-153 — "GO GET JONES" is about the
         # CONTAINER's location, not a boolean.** The routine finds whichever
@@ -423,7 +425,7 @@ class SpecialsMixin(SimulationState):
         # the net or box into the shuttle. We used to accept a bare
         # `jones_caught`, which let you launch with the cat still on the ship.
         if not self.state.jones_caught:
-            self._post_notice(constants.NOTICE_GO_GET_JONES)     # $5C33
+            self._post_notice(constants.NOTICE_GO_GET_JONES, freeze=True)     # $5C33
             return False
         container = (
             self.state.items.get(self.state.jones_container_id)

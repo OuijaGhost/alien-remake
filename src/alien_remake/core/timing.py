@@ -219,9 +219,9 @@ TIMINGS: tuple[Timing, ...] = (
            "about real time rather than about turns", ticks=False),
     Timing("NOTICE_TICKS", constants.NOTICE_TICKS, _REAL,
            "how long a row-24 banner is held",
-           "[C $561C] one blocking `delay_long` (3.5 s in play, world "
-           "frozen); the remake does not block, so it holds the banner for a "
-           "reading time instead - not an equivalent (DISC-356, PV-44)"),
+           "[C $561C] one `delay_long` in play, 3.5 s: ORIGINAL freezes "
+           "the game that long under the ROM's blocking banners, UPDATED "
+           "holds them while it runs (DISC-365)"),
     Timing("TITLE_TICKS", constants.TITLE_TICKS, _REAL,
            "the whole title card",
            "eight `delay_long`s = 27.94 s measured (DISC-356). Front end, so T3 need not "

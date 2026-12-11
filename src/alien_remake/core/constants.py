@@ -907,8 +907,15 @@ SOUND_LUFS_TOLERANCE = 12.0
 #: the border black for the same span (`$5626-$5628 LDA #$00 / STA $D020`,
 #: restored to `#$06` by every caller afterwards). 12 ticks is 1.5 s, not the
 #: original's 3.5 s with the world frozen: how to present that freeze is the
-#: owner's call (todo PV-44), so the value is unchanged.
-NOTICE_TICKS = 12
+#: owner's call (todo PV-44).
+#:
+#: **PV-44, owner's decision 2026-12-10 (DISC-365):** ORIGINAL freezes the
+#: game for `DELAY_LONG_PLAY_SECONDS` under the three banners the ROM blocks
+#: on (`$5616` malfunction, `$5BB3` MOTHER refuses, `$5C0C` GO GET JONES) and
+#: then blanks the row, no pass having run; UPDATED keeps running and holds
+#: every row-24 banner this long - 3.5 s, the same time on screen.
+DELAY_LONG_PLAY_SECONDS = 3.496
+NOTICE_TICKS = round(DELAY_LONG_PLAY_SECONDS * TICK_HZ)      # 28
 #: `$5626` — `delay` blacks the border for its whole duration.
 NOTICE_BORDER = 0
 

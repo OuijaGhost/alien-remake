@@ -81,7 +81,7 @@ class SimulationState:
     def _catch_jones(self, crew_id: str | None) -> bool:
         raise NotImplementedError
 
-    def _post_notice(self, text: str) -> None:
+    def _post_notice(self, text: str, *, freeze: bool = False) -> None:
         """The transient row-24 banner (`SpecialsMixin`, DISC-231) - declared
         here so `OrderMixin` can raise it too (combat's own banners)."""
         raise NotImplementedError

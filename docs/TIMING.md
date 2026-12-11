@@ -47,7 +47,7 @@ The number encodes a wall-clock duration: a blocking `delay_long` (3.128 s on PA
 | `AUTO_DESTRUCT_TICKS` | 2550 | 323.4 s | the whole self-destruct countdown | **the hard one.** Mechanically it is 10 wraps of a 255 counter, so it looks like a loop count - but the game *says* NINE MINUTES on screen, and a player who takes an hour over nine minutes' worth of turns has been told something untrue. Re-pacing turns makes this either trivial or unsurvivable, and it is a judgement, not a bug |
 | `AUTO_DESTRUCT_SUBTICKS` | 255 | 32.3 s | one wrap of the countdown byte | [C $5A39] `LDA #$FF` - the reload the ten wraps are made of |
 | `AUTO_DESTRUCT_MINUTES` | 9 | - | the number the game says out loud | the announced figure, which is what makes the countdown a promise about real time rather than about turns |
-| `NOTICE_TICKS` | 12 | 1.5 s | how long a row-24 banner is held | [C $561C] one blocking `delay_long` (3.5 s in play, world frozen); the remake does not block, so it holds the banner for a reading time instead - not an equivalent (DISC-356, PV-44) |
+| `NOTICE_TICKS` | 28 | 3.6 s | how long a row-24 banner is held | [C $561C] one `delay_long` in play, 3.5 s: ORIGINAL freezes the game that long under the ROM's blocking banners, UPDATED holds them while it runs (DISC-365) |
 | `TITLE_TICKS` | 220 | 27.9 s | the whole title card | eight `delay_long`s = 27.94 s measured (DISC-356). Front end, so T3 need not answer for it - but it is why the skip exists |
 | `TITLE_DELAY_LONG_TICKS` | 27.54504950682468 | 3.5 s | one `delay_long` on the title card, unrounded | 27,531,022 phi2 / 8 measured in the oracle (DISC-356) |
 | `TITLE_LETTER_TICKS` | 28 | 3.6 s | the gap between title letters | one `delay_long` on the title card = 3.49 s measured (DISC-356) |

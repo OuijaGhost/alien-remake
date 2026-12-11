@@ -388,6 +388,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-362](#disc-362-bodies-the-duct-discovery-notice-and-a-victim-s-items-fall-where-they-die) | 2026-12-10 | bodies: the duct discovery notice, and a victim's items fall where they die |
 | [DISC-363](#disc-363-a-new-game-the-alien-starts-in-the-ducting-with-a-rolled-first-room-and-jones-in-cargopod-2) | 2026-12-10 | a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2 |
 | [DISC-364](#disc-364-grille-bursts-open-stays-on-row-23-until-the-alien-s-next-turn) | 2026-12-10 | "Grille bursts open" stays on row 23 until the Alien's next turn |
+| [DISC-365](#disc-365-the-delay-long-banners-original-freezes-updated-holds-pv-44-owner-s-decision) | 2026-12-10 | the delay_long banners: ORIGINAL freezes, UPDATED holds (PV-44, owner's decision) |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17462,3 +17463,22 @@ message lasts until the Alien next acts.
 outside the selected character's room with anyone in that room on the other
 side, cleared by `advance_alien`'s ordinary turn, and drawn on row 23 (under
 the attack banner). PV-45 closed.
+
+## DISC-365 - the delay_long banners: ORIGINAL freezes, UPDATED holds (PV-44, owner's decision)
+
+**Decided:** 2026-12-10 by the owner: "freeze (a) for the original and (b)
+for the update".
+
+Three in-play banners are shown inside a blocking `delay_long` (the full
+caller list: `$5616` malfunction warning, `$5BB3` MOTHER refuses, `$5C0C` GO
+GET JONES; `$6459` is the end screen, the rest the front end). Each holds the
+whole machine except the IRQ for 3.496 s (DISC-356), then blanks row 24 with
+no main-loop pass having run. "Fire Out" (`$58D5`) does not block.
+
+**Action:** those three raise `GameState.freeze_request`. Under ORIGINAL
+(`weapon_breach_gates` off, the preset flag `flow.py` already reads),
+`run_app` stops ticking and ignores input for `DELAY_LONG_PLAY_SECONDS`, keeps
+drawing the banner, then clears it and resumes without catching the time up.
+UPDATED keeps running. `NOTICE_TICKS` is now `round(3.496 x TICK_HZ)` = 28 (was
+12, 1.5 s), so every row-24 banner is on screen 3.5 s in both presets. Test:
+`test_original_freezes_the_game_under_a_delay_long_banner`.
