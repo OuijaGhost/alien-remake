@@ -20,6 +20,8 @@ the marker itself, so the pointer does not inflate the count it describes.)
 
 from __future__ import annotations
 
+import math
+
 from .gamedata_snapshot import MORALE_WORDS as _MORALE_WORDS
 
 # --- Timing -------------------------------------------------------------------
@@ -887,11 +889,15 @@ SCREEN_FX_SHAKE_TICKS = 8
 #: effects already do, not merely "different from the average."
 SOUND_TARGET_LUFS = -22.0
 SOUND_LUFS_TOLERANCE = 12.0
-#: **[C $561C `delay_long` = `LDA #$00 / LDX #$00` then `delay`]** the pause is
-#: 256 outer x 256 inner iterations of a ~10-cycle body. The remake cannot
-#: block its own loop, so the banner is shown for this many ticks instead and
-#: the border held black for the same span (`$5626-$5628 LDA #$00 / STA $D020`,
-#: restored to `#$06` by every caller afterwards).
+#: **[C $561C `delay_long` = `LDX #$00` then `delay $561E`]** the pause is
+#: 256 outer x 256 inner iterations of a 47-cycle body (3.128 s CPU-only); in
+#: play, with the IRQ and VIC DMA, the call measures **3.495-3.497 s** in the
+#: oracle (DISC-356) and the main loop runs no pass during it. The remake does
+#: not block its own loop, so the banner is held this many ticks instead and
+#: the border black for the same span (`$5626-$5628 LDA #$00 / STA $D020`,
+#: restored to `#$06` by every caller afterwards). 12 ticks is 1.5 s, not the
+#: original's 3.5 s with the world frozen: how to present that freeze is the
+#: owner's call (todo PV-44), so the value is unchanged.
 NOTICE_TICKS = 12
 #: `$5626` — `delay` blacks the border for its whole duration.
 NOTICE_BORDER = 0
@@ -1020,8 +1026,7 @@ AUTO_DESTRUCT_TICKS = (AUTO_DESTRUCT_MINUTES + 1) * AUTO_DESTRUCT_SUBTICKS
 # --- Intro / front-end timing (R-30 / R-13; live-confirmed timed, not gated) --
 # The title auto-advances and the opening death notice clears on a timeout —
 # neither has a press-to-continue (D-014). The exact durations are calibration
-# [?] (measure against the running game, docs/re/VICE_CHECKS.md); these are
-# reasonable defaults at TICK_HZ (~6.7): title ~6 s, opening notice ~4 s.
+# measured in the oracle (DISC-356, below).
 #
 # LIVE-CAPTURED boot order (D-021, Archive/vice-mcp/capture_boot.py): the disk
 # boots into a "LOADING MENU" interstitial, the ShareData back-up NOTICE
@@ -1035,21 +1040,24 @@ AUTO_DESTRUCT_TICKS = (AUTO_DESTRUCT_MINUTES + 1) * AUTO_DESTRUCT_SUBTICKS
 # so `delay_long (LDX #$00)` is **3,081,727 cycles = 3.128 s PAL**.
 #
 # The title routine ($5E81) writes "JOSEPH CONRAD" and then calls `delay_long`
-# **eight times**, one before each of A-L-I-E-N ($5E8E/$5E96/$5E9E/$5EA6/$5EAE)
-# and three more after ($5EB6/$5EB9/$5EBC) before it RTSes. So the whole card
-# is 8 x 3.128 = **25.0 s** and the gap between letters is one `delay_long`.
-# At TICK_HZ that is 197 and 25 ticks; the old 40 and 6 made the title flash
-# past in 5 seconds. (The letters land at $0431/$0436/$043B/$0440/$0445 - row 1,
-# columns 9/14/19/24/29 - which is the spaced "A L I E N" of R-36.)
-TITLE_TICKS = 197
-#: **[C $50B8/$50BB] DISC-238 — corrected from 27 by D-172's own method.**
-#: `sub_5049`, the opening-death notice, ends with **two** `JSR delay_long`
-#: back to back before it RTSes. At D-172's computed 3.128 s each that is
-#: 6.256 s = 49 ticks. D-172 applied this arithmetic to the title card and the
-#: letter gap but never re-checked the opening, which kept an older guess of 27
-#: (3.4 s) — barely over one delay_long, so the notice cleared about twice as
-#: fast as the original's.
-OPENING_TICKS = 49
+# **eight times**: $5E8E before the A, one before each of L-I-E-N, and three
+# more after ($5EB6/$5EB9/$5EBC) before it RTSes. So letter k lands after k
+# calls. (The letters land at $0431/$0436/$043B/$0440/$0445 - row 1, columns
+# 9/14/19/24/29 - the spaced "A L I E N" of R-36.)
+#
+# **[C $5E8E-$5EBC + oracle] DISC-356.** D-172's 3,081,727 is the CPU-only
+# cycle count (3.128 s). With the program's own IRQ `$4D08`, the title music
+# and eight sprites stealing cycles, the eight calls measure **27,531,022
+# phi2 = 27.94 s** from entry `$4000` (`Archive/oracle-probes/
+# delay-long-real-duration/frontend_paths.py`), about 11% longer.
+PAL_PHI2_HZ = 985_248
+TITLE_DELAY_LONG_TICKS = 27_531_022 / 8 / PAL_PHI2_HZ * TICK_HZ   # ~27.55
+TITLE_TICKS = round(8 * TITLE_DELAY_LONG_TICKS)                   # 220
+#: **[C $50B8/$50BB] DISC-238, measured DISC-356.** `sub_5049`, the
+#: opening-death notice, ends with **two** `JSR delay_long` back to back. In
+#: the oracle (four sprites, the game IRQ) the pair takes 6,838,587-6,839,129
+#: phi2 = **6.94 s** = 54.7 ticks.
+OPENING_TICKS = 55
 # **[C-live] D-142 — MEASURED against the real disk image, 2026-08-06**
 # (`Archive/vice-mcp/measure_greenvalley.py`, WarpMode off per the standing
 # constraint). Two earlier passes (D-140/D-141) guessed this from this
@@ -1070,20 +1078,18 @@ LOADING_MENU_TICKS = 111    # "LOADING MENU" interstitial (~14.1 s) [C-live]
 #: be measured on a real 1541 and would vary with the drive. Left as a
 #: plausible ~3 s.
 LOADING_PLAY_TICKS = 20
-# The title's "ALIEN" is spelled out one letter at a time with a delay between
-# each (`$5E90`-`$5EB7`: five reverse-video chars A-L-I-E-N, `delay_long $561C`
-# between). Ticks between each letter appearing (5 letters shown by tick 30);
-# one `delay_long` apart - see the TITLE_TICKS block above (D-172).
-TITLE_LETTER_TICKS = 25
-#: When the fifth letter has landed and the card is just holding — the point a
-#: skip fast-forwards *to*, not past. Derived from the letter gap rather than
-#: written as 100, so the two cannot drift: the first letter is on screen at
-#: tick 0, so the fifth arrives four gaps later.
+# The title's "ALIEN" is spelled out one letter at a time, one `delay_long`
+# apart (`$5E8E`-`$5EAE`) - see the TITLE_TICKS block above (DISC-356). The
+# whole-tick gap, for pacing that steps in ticks (the legend's reveal).
+TITLE_LETTER_TICKS = round(TITLE_DELAY_LONG_TICKS)                # 28
+#: When the fifth letter has landed and the card is just holding - the point a
+#: skip fast-forwards *to*, not past. The A itself waits for the first call
+#: (`$5E8E` comes before `$5E91 STA $0431`), so the N lands after five.
 #:
 #: **Not the original**, in the sense that the ROM has no skip; but the *value*
 #: is, and what remains after it is the three trailing `delay_long`s at $5EB6/
-#: $5EB9/$5EBC — about 12 s of the card holding with the word complete.
-TITLE_REVEALED_TICKS = 4 * TITLE_LETTER_TICKS
+#: $5EB9/$5EBC - about 10.5 s of the card holding with the word complete.
+TITLE_REVEALED_TICKS = math.ceil(5 * TITLE_DELAY_LONG_TICKS)      # 138
 
 #: **[C EXITO.prg line 1100 `FOR XX=1TO3000`] D-175** - how long the Q/EXIT
 #: advert holds before `SYS 64738` resets the machine. An empty BASIC FOR loop
@@ -1091,11 +1097,12 @@ TITLE_REVEALED_TICKS = 4 * TITLE_LETTER_TICKS
 #: **3.2 s**. Expressed in remake ticks at TICK_HZ.
 EXIT_ADVERT_TICKS = 25
 
-#: **[C $4389-$43D0] D-176** - the DECK PLAN KEY / SOUND LEGEND screen is paced
-#: by **eight** `delay_long`s before `prompt_and_wait`, and `delay_long` is
-#: 3.128 s PAL (D-172). 8 x 3.128 = 25.0 s, expressed in remake ticks. It ends
-#: on PRESS ANY KEY, so this is the *unattended* duration, not a hard limit.
-INTRO_LEGEND_TICKS = 197
+#: **[C $4389-$43D0] D-176, measured DISC-356** - the DECK PLAN KEY / SOUND
+#: LEGEND screen is paced by **eight** `delay_long`s before `prompt_and_wait`
+#: (reached via `start_game $704E JSR game_init_mode`, so with the game's IRQ).
+#: The oracle measures 27,567,367 phi2 = **27.98 s**. It ends on PRESS ANY
+#: KEY, so this is the *unattended* duration, not a hard limit.
+INTRO_LEGEND_TICKS = round(27_567_367 / PAL_PHI2_HZ * TICK_HZ)   # 221
 
 # --- Game modes & the opening (GAME_SPEC §9, §11 #6) --------------------------
 # (`SHORT_START_OXYGEN` was removed with the rest of the oxygen system —

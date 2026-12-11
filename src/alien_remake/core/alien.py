@@ -452,6 +452,10 @@ def _raise_malfunction(
         if arm_fire:
             state.room_fire[room_id] = constants.ROOM_FIRE_FLAG
     state.malfunction = message
+    # **[C $5616/$563E] DISC-356.** `draw_damage_warning` holds the banner for
+    # one blocking `delay_long` and then blanks row 24 in the same pass, so it
+    # does not stay up: it expires with the row-24 hold like any notice.
+    state.notice_ticks = constants.NOTICE_TICKS
 
 
 def spawn_alien(

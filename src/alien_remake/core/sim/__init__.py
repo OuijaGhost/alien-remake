@@ -1059,6 +1059,7 @@ class Simulation(OrderMixin, SpecialsMixin):
             self.state.notice_ticks -= 1
             if self.state.notice_ticks == 0:
                 self.state.notice = None
+                self.state.malfunction = None       # `$563E`: row 24 blanked
         # **[C $7216] D-168/PV-34 — `char_pump` first.** One decrement of every
         # character's `$64EE,Y`, before anything reads it, so orders, the panic
         # branch and the android's turn all agree on whose turn this is.

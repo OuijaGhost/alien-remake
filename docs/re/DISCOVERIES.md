@@ -379,6 +379,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-353](#disc-353-catching-jones-matches-the-original-exactly-verified-no-change) | 2026-12-10 | catching Jones matches the original exactly (verified, no change) |
 | [DISC-354](#disc-354-the-engine-fire-burns-on-the-pass-its-counter-wraps) | 2026-12-08 | the engine fire burns on the pass its counter wraps |
 | [DISC-355](#disc-355-in-play-the-jiffy-handler-runs-58-85-times-a-second-not-60) | 2026-12-08 | in play the jiffy handler runs 58.85 times a second, not 60 |
+| [DISC-356](#disc-356-delay-long-is-3-5-s-with-the-machine-running-the-front-end-cards-and-the-malfunction-banner-follow) | 2026-12-08 | `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17219,3 +17220,32 @@ animation tick is ~6.54 Hz, not 6.67. **Action:** `constants.PLAY_JIFFY_HZ =
 at 30 fps, not 4); `JIFFY_HZ` stays the CIA's period. Not changed: the SFX
 renderer's `IRQ_HZ` (60), whose output is pinned to SID captures that would
 need re-recording (owner's call, D-074/D-148).
+
+## DISC-356 - `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow
+
+**Found:** 2026-12-08 by the oracle investigation (`delay-long-freezes-loop-3p5s`,
+`delay-long-wall-clock-frontend`); fixed 2026-12-10.
+
+D-172's 3,081,727 cycles (3.128 s) is the CPU-only count of `delay $561E`'s
+47-cycle body x 256 x 256. With the IRQ and VIC DMA running each call is
+longer, and how much depends on the screen. Measured in the oracle: the
+title's eight calls (`$5E8E-$5EBC`, IRQ `$4D08`, title music, 8 sprites)
+27,531,022 phi2 = 27.94 s; the opening notice's two (`$50B8/$50BB`)
+6,838,587-6,839,129 phi2 = 6.94 s; the legend's eight (reached via `start_game
+$704E JSR game_init_mode`, game IRQ) 27,567,367 phi2 = 27.98 s; one in-play
+call at `$5616` 3.495-3.497 s, during which the main loop runs no pass. The
+remake also showed the title's A at once, but `$5E8E delay_long` comes before
+`$5E91 STA $0431`: letter k lands after k calls.
+
+`draw_damage_warning` holds the malfunction banner for that one call and
+blanks row 24 at `$563E` in the same pass. The remake never cleared
+`state.malfunction`, so the banner stayed up until the next one.
+
+**Action:** `TITLE_TICKS` 220, `TITLE_LETTER_TICKS` 28 (unrounded
+`TITLE_DELAY_LONG_TICKS` 27.55), `TITLE_REVEALED_TICKS` 138 (five calls),
+`OPENING_TICKS` 55, `INTRO_LEGEND_TICKS` 221, computed from the phi2 counts;
+`title_letters_shown` is calls elapsed. A malfunction now expires with the
+row-24 hold (`NOTICE_TICKS`). Not changed: `NOTICE_TICKS` (12 ticks, 1.5 s)
+- the original freezes the world for 3.5 s, and how the remake presents that
+is the owner's call (PV-44). The DMA figures are c64oracle's VIC model; a
+VICE cross-check could move the long cards by 2-3 ticks.

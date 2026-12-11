@@ -1799,9 +1799,10 @@ def test_the_opening_notice_holds_for_two_delay_longs() -> None:
     assert rom[0x50BB - _LOAD_ADDR : 0x50BE - _LOAD_ADDR] == bytes((0x20, 0x1C, 0x56))
     assert rom[0x50BE - _LOAD_ADDR] == 0x60      # RTS — no third delay
 
-    delay_long_s = 3.128                          # D-172, computed from $561E
-    assert OPENING_TICKS == round(2 * delay_long_s * TICK_HZ)
-    assert OPENING_TICKS == 49
+    # DISC-356: measured in the oracle, not the CPU-only 3.128 s per call.
+    pair_s = 6_839_129 / 985_248
+    assert OPENING_TICKS == round(pair_s * TICK_HZ)
+    assert OPENING_TICKS == 55
 
 
 def test_the_heartbeat_loop_is_not_restarted_when_the_rate_is_unchanged() -> None:

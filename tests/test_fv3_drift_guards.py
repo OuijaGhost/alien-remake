@@ -627,11 +627,14 @@ def test_title_card_timings_are_computed_from_the_delay_loop() -> None:
     delay_long_s = cycles / 985_248                   # PAL
     assert delay_long_s == pytest.approx(3.128, abs=1e-3)
 
-    assert constants.TITLE_TICKS == round(8 * delay_long_s * constants.TICK_HZ)
-    assert constants.TITLE_LETTER_TICKS == round(delay_long_s * constants.TICK_HZ)
-    # Five letters must be on screen before the card ends, with time to spare
-    # for the three trailing delays.
-    assert 5 * constants.TITLE_LETTER_TICKS < constants.TITLE_TICKS
+    # DISC-356: that is the CPU-only count. With the IRQ, music and sprite DMA
+    # the oracle measures the eight calls at 27,531,022 phi2 - about 11% more.
+    measured_s = 27_531_022 / 985_248
+    assert measured_s / (8 * delay_long_s) == pytest.approx(1.117, abs=0.01)
+    assert constants.TITLE_TICKS == round(measured_s * constants.TICK_HZ) == 220
+    assert constants.TITLE_LETTER_TICKS == 28
+    assert constants.TITLE_REVEALED_TICKS == 138
+    assert constants.TITLE_REVEALED_TICKS < constants.TITLE_TICKS
 
 
 def test_portrait_slots_are_the_roms_own_arithmetic() -> None:

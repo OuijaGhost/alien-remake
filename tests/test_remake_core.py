@@ -111,3 +111,22 @@ def test_run_realtime_stops_when_game_lost() -> None:
     ticks = run_realtime(sim, NullRenderer(), max_ticks=100, sleep=lambda _: None)
     assert sim.state.phase is GamePhase.LOST
     assert ticks == 2
+
+
+def test_the_malfunction_banner_is_blanked_after_its_hold() -> None:
+    """**[C $5616/$563E] DISC-356.** `draw_damage_warning` holds the banner for
+    one `delay_long` and then blanks row 24; it does not stay up."""
+    import random
+
+    from alien_remake.core import gamedata_snapshot
+    from alien_remake.core.alien import _raise_malfunction
+    from alien_remake.core.sim import Simulation
+
+    sim = Simulation(rng=random.Random(0))
+    room = next(gamedata_snapshot.ROOM_SLUGS[i]
+                for i in constants.ROOM_MALFUNCTION_TYPE)
+    _raise_malfunction(sim.state, room)
+    assert sim.state.malfunction
+    for _ in range(constants.NOTICE_TICKS):
+        sim.advance()
+    assert sim.state.malfunction is None

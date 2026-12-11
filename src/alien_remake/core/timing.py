@@ -114,6 +114,9 @@ TIMINGS: tuple[Timing, ...] = (
     Timing("JIFFY_HZ", constants.JIFFY_HZ, _RATE,
            "the C64's IRQ rate",
            "a fact about the machine, not about the game"),
+    Timing("PAL_PHI2_HZ", constants.PAL_PHI2_HZ, _RATE,
+           "the PAL CPU clock",
+           "985,248 Hz; converts measured phi2 counts to seconds"),
     Timing("PLAY_JIFFY_HZ", constants.PLAY_JIFFY_HZ, _RATE,
            "the jiffy rate the game's handler actually sees in play",
            "measured in the oracle: ~2% of jiffies are lost at $EA7E (DISC-355)"),
@@ -209,23 +212,29 @@ TIMINGS: tuple[Timing, ...] = (
            "about real time rather than about turns", ticks=False),
     Timing("NOTICE_TICKS", constants.NOTICE_TICKS, _REAL,
            "how long a row-24 banner is held",
-           "[C $561C] one blocking `delay_long`; the remake cannot block, so "
-           "it holds the banner for the equivalent instead. A reading time"),
+           "[C $561C] one blocking `delay_long` (3.5 s in play, world "
+           "frozen); the remake does not block, so it holds the banner for a "
+           "reading time instead - not an equivalent (DISC-356, PV-44)"),
     Timing("TITLE_TICKS", constants.TITLE_TICKS, _REAL,
            "the whole title card",
-           "eight `delay_long`s = 25.0 s PAL. Front end, so T3 need not "
+           "eight `delay_long`s = 27.94 s measured (DISC-356). Front end, so T3 need not "
            "answer for it - but it is why the skip exists"),
+    Timing("TITLE_DELAY_LONG_TICKS", constants.TITLE_DELAY_LONG_TICKS, _REAL,
+           "one `delay_long` on the title card, unrounded",
+           "27,531,022 phi2 / 8 measured in the oracle (DISC-356)"),
     Timing("TITLE_LETTER_TICKS", constants.TITLE_LETTER_TICKS, _REAL,
-           "the gap between title letters", "one `delay_long` = 3.128 s PAL"),
+           "the gap between title letters",
+           "one `delay_long` on the title card = 3.49 s measured (DISC-356)"),
     Timing("TITLE_REVEALED_TICKS", constants.TITLE_REVEALED_TICKS, _REAL,
            "when the fifth letter has landed",
-           "four letter gaps; the point the skip fast-forwards to"),
+           "five `delay_long`s (the A waits for one too); the point the skip "
+           "fast-forwards to"),
     Timing("OPENING_TICKS", constants.OPENING_TICKS, _REAL,
            "the opening death notice",
-           "[C $50B8/$50BB] two `delay_long`s = 6.256 s. A reading time"),
+           "[C $50B8/$50BB] two `delay_long`s = 6.94 s measured. A reading time"),
     Timing("INTRO_LEGEND_TICKS", constants.INTRO_LEGEND_TICKS, _REAL,
            "the deck-plan key and sound legend",
-           "`delay_long`-paced, and a reading time"),
+           "eight `delay_long`s = 27.98 s measured; a reading time"),
     Timing("LOADING_MENU_TICKS", constants.LOADING_MENU_TICKS, _REAL,
            "the GREEN VALLEY spiral",
            "[C-live] measured at ~14.1 s against the real disk - BASIC's POKE "

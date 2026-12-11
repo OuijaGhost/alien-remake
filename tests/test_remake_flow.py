@@ -67,10 +67,14 @@ def test_title_letters_animate_in_one_at_a_time() -> None:
     # R-30: "ALIEN" spells out one letter at a time over the title's duration.
     flow = GameFlow()
     _tick_until(flow, Screen.TITLE)
-    assert flow.title_letters_shown == 1          # first letter shows immediately
+    # DISC-356: `$5E8E delay_long` runs before the A is written.
+    assert flow.title_letters_shown == 0
     for _ in range(constants.TITLE_LETTER_TICKS):
         flow.tick()
-    assert flow.title_letters_shown == 2          # second appears after a delay
+    assert flow.title_letters_shown == 1          # the A, after one delay
+    for _ in range(constants.TITLE_LETTER_TICKS):
+        flow.tick()
+    assert flow.title_letters_shown == 2          # the L, after another
     for _ in range(constants.TITLE_LETTER_TICKS * 10):
         if flow.screen is not Screen.TITLE:
             break
