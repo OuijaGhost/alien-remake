@@ -862,6 +862,8 @@ def advance_alien(
     # `$8AE4` - the ordinary turn. `$8B62 STA $6517`: this pass counts for the
     # `$72F1` gate (the grille-burst path below included).
     alien.dispatched = True
+    # `$8AF4-$8AFC`: the turn blanks row 23 (DISC-364).
+    state.grille_witness_room = None
     # Land whatever move was in flight (`alien_arrive $5B56`).
     arrived = alien.dest_id is None or alien.dest_id == alien.room_id
     # The duct state this move lands in (`$64E6` bit 7); a held position

@@ -261,6 +261,16 @@ class OrderMixin(SimulationState):
                 return took
             for g in opened:
                 g.is_open = True
+            # **[C $8757-$8776, $4730] DISC-364.** Outside the selected
+            # character's room (`$876B CPY $64F7`), the first slot standing
+            # there on the other side of the grille (`$6501` differs) - any
+            # slot, alive or not - sees "<room> Grille bursts open".
+            selected = self.state.crew.get(self.state.selected_crew_id or "")
+            if selected is None or selected.room_id != crew.room_id:
+                if any(c is not crew and c.room_id == crew.room_id
+                       and c.in_duct != crew.in_duct
+                       for c in self.state.crew.values()):
+                    self.state.grille_witness_room = crew.room_id
             return OrderOutcome.COMPLETED
 
         if order.type is OrderType.GET_ITEM:

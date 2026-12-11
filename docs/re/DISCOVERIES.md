@@ -387,6 +387,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-361](#disc-361-the-room-damage-read-out-is-8eef-s-two-characters-hypersleep-verified) | 2026-12-10 | the room-damage read-out is `$8EEF`'s two characters; hypersleep verified |
 | [DISC-362](#disc-362-bodies-the-duct-discovery-notice-and-a-victim-s-items-fall-where-they-die) | 2026-12-10 | bodies: the duct discovery notice, and a victim's items fall where they die |
 | [DISC-363](#disc-363-a-new-game-the-alien-starts-in-the-ducting-with-a-rolled-first-room-and-jones-in-cargopod-2) | 2026-12-10 | a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2 |
+| [DISC-364](#disc-364-grille-bursts-open-stays-on-row-23-until-the-alien-s-next-turn) | 2026-12-10 | "Grille bursts open" stays on row 23 until the Alien's next turn |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17440,3 +17441,24 @@ effects: tests that seat the default Alien in a room now say `in_duct =
 False`; the UPDATED winnability pin moved to seed 16 (0 of 0-15, 1 of 0-31 win
 with the gates on; box Z3), and the turn-based UPDATED sweep now passes its
 non-strict xfail.
+
+## DISC-364 - "Grille bursts open" stays on row 23 until the Alien's next turn
+
+**Found:** 2026-12-10, PV-45, `Archive/oracle-probes/PV45/witness.py`
+(`out/oracle/PV45/witness.json`). A REMVGRILLE staged to finish (`$650C,S` =
+1, `$64EE,S` = 1) for a crew member in a room with its grille in place, a
+witness in that room's ducting, and the selected character elsewhere: three
+rooms, run 60 s.
+
+`sub_char_special $8757` clears `$8676` and, the room not being `$64F7`,
+calls `find_witness $4730` once; row 23 reads "corridor 1 grille bursts open"
+(room name at `$0798`, `$8BD4` at `$07A2`) from the next frame. It stayed up
+25.1-25.2 s in every case, whether the other crew's timers were 200 or 120,
+and was blanked by `$8AF6` - the Alien's ordinary turn (`$8AE4-$8AFC` writes
+39 spaces over row 23), whose timer the probe had set to 200 passes. So the
+message lasts until the Alien next acts.
+
+**Action:** `GameState.grille_witness_room`, set when a REMVGRILLE completes
+outside the selected character's room with anyone in that room on the other
+side, cleared by `advance_alien`'s ordinary turn, and drawn on row 23 (under
+the attack banner). PV-45 closed.

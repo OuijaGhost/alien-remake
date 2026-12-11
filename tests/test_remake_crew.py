@@ -1177,3 +1177,30 @@ def test_stepping_onto_a_body_in_the_ducts_raises_the_notice() -> None:
     rows = bottom_panel_rows("Duct", 0, "Dallas", "O.K.", "confident", [],
                              body_name="Kane")
     assert rows[22 - 18].startswith("Kane   's body is here ")
+
+
+
+def test_a_grille_removed_out_of_sight_is_seen_from_the_other_side() -> None:
+    """**[C $8757-$8776, $4730, $8AF6] DISC-364.** Measured in the oracle: the
+    message shows at once and stays until the Alien's next ordinary turn."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    for c in sim.state.crew.values():
+        c.room_id, c.in_duct, c.step_timer, c.fear = "mess", False, 0, 8
+    room = next(g.room_id for g in sim.ship.grilles if not g.is_open
+                and g.room_id != "mess")
+    parker, ash = sim.state.crew["parker"], sim.state.crew["ash"]
+    parker.room_id = ash.room_id = room
+    ash.in_duct = True
+    sim.state.selected_crew_id = "dallas"              # in the mess
+    sim.char_turn_started(parker.id)
+    sim._apply_order(Order(parker.id, OrderType.REMOVE_GRILL))
+    assert sim.state.grille_witness_room == room
+    assert sim.state.alien is not None
+    sim.state.alien.timer = 1
+    sim.state.alien.room_id, sim.state.alien.in_duct = "narcissus", False
+    sim.advance()
+    assert sim.state.grille_witness_room is None

@@ -725,6 +725,7 @@ class PlayMixin(RendererState):
         self._draw_status_line(state)
         self._draw_grille_caption(state)  # [C $8710] row 19, col 25
         self._draw_debug_markers(state)  # Ctrl+3; NOT the original
+        self._draw_grille_witness(state)  # $4730, row 23 (DISC-364)
         self._draw_attack_banner(state)  # $8BC4, row 23
         self._draw_notice_line(state)   # $55C9, row 24
         self._draw_jones_notice(state)    # D-149
@@ -1204,6 +1205,23 @@ class PlayMixin(RendererState):
         _place(cells, 0, _ATTACK_BANNER)
         _place(cells, _ATTACK_BANNER_NAME_COL, victim.name[:_NAME_W])
         _, _, paper = _BOTTOM_BANDS[3]          # rows 23-24, yellow
+        self._surface.blit(
+            self._c64_or_sysfont("".join(cells).rstrip(), self._ink(state), paper),
+            (0, _ATTACK_BANNER_ROW * _C64_CELL),
+        )
+
+    def _draw_grille_witness(self, state: GameState) -> None:
+        """`find_witness $4730`: the room's 10-cell name at `$0798`, then
+        `$8BD4` " Grille bursts open" at `$07A2` - **DISC-364**."""
+        room_id = state.grille_witness_room
+        if room_id is None or self._attacking:
+            return
+        room = self._ship.rooms.get(room_id) if self._ship is not None else None
+        name = room.name if room is not None else room_id
+        cells = [" "] * _C64_COLS
+        _place(cells, 0, f"{name:<{_NAME_W}}"[:_NAME_W])
+        _place(cells, _NAME_W, " Grille bursts open")
+        _, _, paper = _BOTTOM_BANDS[3]
         self._surface.blit(
             self._c64_or_sysfont("".join(cells).rstrip(), self._ink(state), paper),
             (0, _ATTACK_BANNER_ROW * _C64_CELL),

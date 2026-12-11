@@ -138,6 +138,10 @@ class GameState:
     #: (`$64DA`/`$64DB`) for whoever is selected, and redraws it whenever
     #: that viewer is selected again, until the viewer next acts (`$724F`).
     corpse_found: str | None = None
+    #: **[C $4730/$8AF6] DISC-364 - "<room> Grille bursts open" on row 23.**
+    #: The room whose grille a crew member just removed, shown to a witness on
+    #: the other side; blanked by the Alien's next ordinary turn (`$8AE4`).
+    grille_witness_room: str | None = None
     corpse_viewer: str | None = None
     corpse_body: str | None = None
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
