@@ -525,7 +525,8 @@ def test_cursor_repeat_has_no_initial_delay_and_runs_at_loop_rate() -> None:
     rate = PygameRenderer._JOY_REPEAT_RATE
     assert PygameRenderer._JOY_REPEAT_DELAY == rate, "no initial delay in the ROM"
     # And the resulting cadence tracks the main loop, not a hand-picked feel.
-    assert _FRAME_HZ / rate == pytest.approx(constants.MAIN_LOOP_HZ, rel=0.1)
+    # DISC-358: the mean, not a whole-frame rounding of it.
+    assert _FRAME_HZ / rate == pytest.approx(constants.JOY_REPEAT_HZ, rel=1e-9)
 
 # --- PV-34: one clock, one pending action (D-168) ----------------------------
 

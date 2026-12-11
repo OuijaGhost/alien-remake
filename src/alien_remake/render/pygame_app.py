@@ -650,7 +650,7 @@ class PygameRenderer(
         # direction repeats at a steady rate instead of firing every frame
         # (the original's cursor repeat; rate is `[?]`, tuned for feel).
         self._joy_last: tuple[int, int] = (0, 0)
-        self._joy_repeat_in = 0
+        self._joy_repeat_in: float = 0.0
         self._joy_fire_was_down = False
         self._joy_buttons_was: frozenset[int] = frozenset()
 
@@ -1599,8 +1599,13 @@ class PygameRenderer(
     #: **no initial delay** — the old 12-frame (0.4 s) pause before repeating
     #: was an invention, and is why the remake's cursor felt sticky compared
     #: with the original's immediate run.
-    _JOY_REPEAT_RATE = max(1, round(_FRAME_HZ / constants.MAIN_LOOP_HZ))
-    _JOY_REPEAT_DELAY = _JOY_REPEAT_RATE
+    #:
+    #: **DISC-358: counted in fractional frames, not rounded to whole ones.**
+    #: Rounding 30 / 7.83 = 3.83 to 4 frames gave 7.5 Hz; carrying the
+    #: remainder from one repeat to the next keeps the mean at
+    #: `constants.JOY_REPEAT_HZ` (gaps of 3 and 4 frames).
+    _JOY_REPEAT_RATE: float = _FRAME_HZ / constants.JOY_REPEAT_HZ
+    _JOY_REPEAT_DELAY: float = _JOY_REPEAT_RATE
     #: Beyond this an analogue stick counts as pushed (ignored for d-pad hats).
     _JOY_DEADZONE = 0.5
 
@@ -1684,7 +1689,7 @@ class PygameRenderer(
             self._joy_repeat_in -= 1
             emit = self._joy_repeat_in <= 0
             if emit:
-                self._joy_repeat_in = self._JOY_REPEAT_RATE
+                self._joy_repeat_in += self._JOY_REPEAT_RATE   # keep the remainder
         else:
             emit = False
         if emit:

@@ -108,6 +108,9 @@ TIMINGS: tuple[Timing, ...] = (
            "the ROM's own main-loop rate",
            "measured on real hardware; also the cursor's repeat rate, which is "
            "why the sound debounce is derived from it"),
+    Timing("JOY_REPEAT_HZ", constants.JOY_REPEAT_HZ, _RATE,
+           "a held direction's repeat rate",
+           "one step a pass, measured on the menus in the oracle (DISC-358)"),
     Timing("ANIM_HZ", constants.ANIM_HZ, _RATE,
            "the sprite-animation rate",
            "the in-play jiffy divided by the ROM's 9-jiffy animation divider"),

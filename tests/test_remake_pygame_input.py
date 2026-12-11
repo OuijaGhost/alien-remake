@@ -11,6 +11,8 @@ broader render audit can reuse.
 
 from __future__ import annotations
 
+import math
+
 import os
 
 import pytest
@@ -556,7 +558,7 @@ def test_joystick_direction_fires_once_then_auto_repeats(
 
     # Held: silent until the repeat delay elapses, then one event.
     fired = 0
-    for _ in range(renderer._JOY_REPEAT_DELAY):
+    for _ in range(math.ceil(renderer._JOY_REPEAT_DELAY)):
         renderer._pending_input = []
         renderer._poll_joystick(Screen.WELCOME)
         fired += renderer._pending_input.count(InputEvent.UP)
@@ -682,3 +684,23 @@ def test_the_indicate_screens_own_back_row_keeps_its_captured_colour(
         if entry.back and row is not None
     )
     assert _row_pixel(renderer, back_row) != c64.rgb(c64.RED)[:3]
+
+
+
+def test_held_direction_repeats_at_the_measured_mean(renderer: PygameRenderer) -> None:
+    """**DISC-358.** Over a long hold the repeat rate is JOY_REPEAT_HZ at 30 fps,
+    not the 7.5 Hz a whole-frame rounding gave."""
+    from alien_remake.core import constants
+    from alien_remake.render.layout import _FRAME_HZ
+
+    joy = _FakeJoystick()
+    renderer._joystick = joy  # type: ignore[assignment]
+    joy.hat = (0, 1)
+    renderer._pending_input = []
+    renderer._poll_joystick(Screen.WELCOME)
+    frames, fired = 3000, 0
+    for _ in range(frames):
+        renderer._pending_input = []
+        renderer._poll_joystick(Screen.WELCOME)
+        fired += renderer._pending_input.count(InputEvent.UP)
+    assert fired / (frames / _FRAME_HZ) == pytest.approx(constants.JOY_REPEAT_HZ, rel=0.005)

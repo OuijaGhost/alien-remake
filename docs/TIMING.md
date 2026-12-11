@@ -70,6 +70,7 @@ Under player-paced turns these stop being the pacing; the turn is.
 |---|---|---|---|---|
 | `TICK_HZ` | 7.886 | - | the simulation's tick rate | the measured main-loop rate; every LOOP_COUNT below is counted against this and nothing else |
 | `MAIN_LOOP_HZ` | 7.886 | - | the ROM's own main-loop rate | measured on real hardware; also the cursor's repeat rate, which is why the sound debounce is derived from it |
+| `JOY_REPEAT_HZ` | 7.829 | - | a held direction's repeat rate | one step a pass, measured on the menus in the oracle (DISC-358) |
 | `ANIM_HZ` | 6.538888888888889 | - | the sprite-animation rate | the in-play jiffy divided by the ROM's 9-jiffy animation divider |
 | `JIFFY_HZ` | 60.0 | - | the C64's IRQ rate | a fact about the machine, not about the game |
 | `PAL_PHI2_HZ` | 985248 | - | the PAL CPU clock | 985,248 Hz; converts measured phi2 counts to seconds |

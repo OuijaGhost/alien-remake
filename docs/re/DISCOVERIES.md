@@ -381,6 +381,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-355](#disc-355-in-play-the-jiffy-handler-runs-58-85-times-a-second-not-60) | 2026-12-08 | in play the jiffy handler runs 58.85 times a second, not 60 |
 | [DISC-356](#disc-356-delay-long-is-3-5-s-with-the-machine-running-the-front-end-cards-and-the-malfunction-banner-follow) | 2026-12-08 | `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow |
 | [DISC-357](#disc-357-the-hull-breach-spiral-is-31-passes-about-8-6-s) | 2026-12-08 | the hull-breach spiral is 31 passes, about 8.6 s |
+| [DISC-358](#disc-358-a-held-direction-repeats-at-7-83-hz-not-7-5) | 2026-12-08 | a held direction repeats at 7.83 Hz, not 7.5 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17268,3 +17269,18 @@ that path is not drawn.
 
 **Action:** `_BREACH_CELLS_PER_FRAME` 121, `_BREACH_REPEATS` 5; the palette
 cycles. The `[?]` is closed and the placeholder ratchet lowered.
+
+## DISC-358 - a held direction repeats at 7.83 Hz, not 7.5
+
+**Found:** 2026-12-08 by the oracle investigation
+(`joystick-repeat-frame-quantisation`); fixed 2026-12-10.
+
+`read_input $71B0` / `sub_7453` step the cursor once per pass while a
+direction is held (D-165), and a pass that moves the cursor is longer than an
+idle one because the row is redrawn (`$7520/$7530`). Measured step gaps: main
+menu (`$746A`) ~125,215 cycles = 7.87 Hz; character menu (`$7B72`)
+126,880-128,400 = 7.67-7.77 Hz; blended over the recorded runs 7.829 Hz. The
+remake rounded 30 fps / 7.886 to a whole 4 frames: 7.5 Hz. **Action:**
+`constants.JOY_REPEAT_HZ = 7.829`; the repeat counter is a fractional frame
+count that keeps its remainder, so gaps alternate 3 and 4 frames and the mean
+is 7.829 Hz. A new test holds a direction for 100 s and checks the mean.

@@ -66,6 +66,12 @@ ANIM_HZ = PLAY_JIFFY_HZ / IRQ_JIFFIES_PER_ANIM_TICK
 #
 # Derivation: DISCOVERIES D-063, D-075.
 MAIN_LOOP_HZ = 7.886
+#: **[C $71B0/$7453 + oracle] DISC-358.** A held direction steps once per pass,
+#: but a pass that moves the cursor is longer than an idle one (the row redraw
+#: at `$7520/$7530`): measured step gaps are ~125,215 cycles on the main menu
+#: (`$746A`, 7.87 Hz) and 126,880-128,400 on the character menu (`$7B72`,
+#: 7.67-7.77 Hz). Blended over the recorded runs: **7.829 Hz**.
+JOY_REPEAT_HZ = 7.829
 # One remake tick = one main-loop pass, so the world clock IS the loop rate.
 TICK_HZ = MAIN_LOOP_HZ
 
