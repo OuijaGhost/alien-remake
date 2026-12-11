@@ -500,14 +500,15 @@ def test_updated_is_still_winnable_with_the_breach_gates_on() -> None:
     # which builds the game with ORIGINAL's Alien start, opening death and
     # android and only switches the gates on. `tools/updated_tuning.py` plays
     # the real preset (random start/death/android, patient Jones, gates on):
-    # its naive hunter wins 12 of 24, the planned squad 20 of 24.
+    # its naive hunter wins 12 of 24, the planned squad 20 of 24 at 10 wounds;
+    # at 14 (the owner's choice, DISC-369) 6 of 24 and 17 of 24 (seed 5 wins).
     import updated_tuning
 
     outcome, ticks = updated_tuning.play(
-        0, "naive", K.UPDATED_ALIEN_DAMAGE_TO_KILL, K.UPDATED_ALIEN_CORRODE_RATE,
+        5, "naive", K.UPDATED_ALIEN_DAMAGE_TO_KILL, K.UPDATED_ALIEN_CORRODE_RATE,
     )
     assert outcome == "won", (
-        f"seed 0 is a known-winnable UPDATED game ({outcome} after {ticks} "
+        f"seed 5 is a known-winnable UPDATED game ({outcome} after {ticks} "
         "ticks) - if this regresses, the retuned gate or "
         "UPDATED_ALIEN_DAMAGE_TO_KILL has moved without re-sweeping"
     )

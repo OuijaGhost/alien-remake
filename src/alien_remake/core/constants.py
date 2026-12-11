@@ -317,7 +317,12 @@ ALIEN_DAMAGE_TO_KILL = 50   # [C $4980/$49FB] `CMP #$32` -> endgame_dispatch
 #: stashes items, remembers which rooms are burnt out, and reads the
 #: tracker rather than blindly re-approaching - should clear that bar more
 #: often than the scripted bot does, not less.
-UPDATED_ALIEN_DAMAGE_TO_KILL = 10
+#:
+#: **14 by the owner's choice, 2026-12-10 (DISC-369).** Re-measured as the
+#: UPDATED preset is actually played (`tools/updated_tuning.py`, DISC-366):
+#: at 10 a naive hunter won 50% and a planned squad 83%; at 14 they win 25%
+#: and 71% - the owner picked the harder game.
+UPDATED_ALIEN_DAMAGE_TO_KILL = 14
 # (The invented `ATTACK_HIT_CHANCE = 6/16` and `ATTACK_WOUND_AMOUNT` were removed
 # in FV-1.6: `resolve_attack` never rolls — the `CMP #$06` at $4976 compares the
 # item instance id, not an RNG value. Per-item damage is `ITEM_ATTACK_DAMAGE`.)

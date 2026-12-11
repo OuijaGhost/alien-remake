@@ -392,6 +392,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-366](#disc-366-updated-played-as-the-preset-really-is-50-for-a-naive-hunter-83-for-a-planned-squad) | 2026-12-10 | UPDATED, played as the preset really is: 50% for a naive hunter, 83% for a planned squad |
 | [DISC-367](#disc-367-a14-settled-the-idle-alien-is-inside-the-original-s-spread-on-its-own-random-numbers) | 2026-12-10 | A14 settled: the idle Alien is inside the original's spread on its own random numbers |
 | [DISC-368](#disc-368-re-recorded-on-the-wav-device-the-title-music-s-filter-does-sweep-and-the-siren-sweeps-at-0-533-s) | 2026-12-10 | re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s |
+| [DISC-369](#disc-369-updated-s-alien-takes-14-wounds-owner-s-choice) | 2026-12-10 | UPDATED's Alien takes 14 wounds (owner's choice) |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17552,3 +17553,11 @@ x64sc started with `-sounddev wav` (WarpMode 0).
   remake's `ALERT_PERIOD_S` is 0.5321 s: confirmed. (`capture_alert_sid.py`'s
   PC-jump into `$4F90` does not run the routine through - voice 1 never
   became a triangle - and is superseded by the call.)
+
+## DISC-369 - UPDATED's Alien takes 14 wounds (owner's choice)
+
+**Decided:** 2026-12-10 by the owner ("Harder: 14"), from DISC-366's table:
+at 14 wounds a naive hunter wins 25% of UPDATED games and a planned squad 71%
+(10 gave 50% and 83%). **Action:** `UPDATED_ALIEN_DAMAGE_TO_KILL` = 14; the
+UPDATED winnability pin moves to seed 5 (naive, won at pass 1204). ORIGINAL is
+untouched (50, the ROM's `CMP #$32`). Box Z3 closed.
