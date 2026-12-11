@@ -19,9 +19,9 @@ with the exact cell/capture that closes it.
 
 | | |
 |---|---|
-| `[C $addr]` citations in `src/alien_remake` | **420**, over **1,155** distinct ROM addresses |
+| `[C $addr]` citations in `src/alien_remake` | **474** `[C` tags; **1,413** distinct `$xxxx` addresses cited (recounted 2026-12-10) |
 | `[INVENTED]` | **0** — pinned by `test_no_live_invented_marker_survives_in_the_source` |
-| `[?]` | **40 live**, in 16 files; `constants.py` holds 11 of them |
+| `[?]` | **35** grep hits in 13 files (8 in `constants.py`); most are prose recording a closed one. Every open one is a `PV-nn` in `todo.md` (PV-40..45) |
 | subroutines reached but unexplained | 0 (`UNDOCUMENTED.md`) |
 | bytes of `ALIEN.prg` unclassified | **0** — the codemap census accounts for all 40,961 |
 
@@ -54,18 +54,20 @@ hits are prose recording a `[?]` that was *closed*, so grep overcounts. Re-audit
   the remake's damage can arrive in a single 15-point harpoon step. Closing the
   gap means restructuring the check, not editing a constant.
 
-**Calibration — needs the running game, listed in `VICE_CHECKS.md`:**
+**Open, each filed as a `PV-nn` (re-audited 2026-12-10):**
 
-- `ROOM_DAMAGE_ALIEN_PER_ACTION`'s magnitude (correctly *gated* since DISC-199).
-- The crew fear/obey numeric ranges, and the tracker's precision and the
-  extinguisher's amount (`sim/orders.py`).
-- Encounter odds in a newly-entered room (`alien.py`).
+- PV-40: a stale encounter latch with nobody left (`alien.py`, `$4161`/`$41C4`).
+- PV-41: `$650C` = 2 for broken crew in the ducts with the Alien (`$51C7`).
+- PV-42: the net/cat-box swap special (`$8478-$848B`).
+- PV-43: who else dies when the harpoon is fired from a duct (`$4A53`).
+- PV-44: how to present `delay_long`'s 3.5 s world freeze under a banner.
+- PV-45: how long `find_witness`'s row-23 "Grille bursts open" stays up.
+- `LOADING_PLAY_TICKS`: drive I/O, not a ROM constant (DISC-238).
 
-**Presentation — cosmetic, and flagged as such:**
-
-- Front-end card durations, the breach spiral's pace (the one thing in
-  `endscreen.py` not decoded), the joystick repeat rate, one placeholder red,
-  and the per-glyph meaning of ALIEN's custom charset.
+**Closed by the oracle, 2026-12-10:** front-end card durations (DISC-356),
+the breach spiral's pace (DISC-357), the joystick repeat rate (DISC-358), the
+heartbeat and tracker pulse periods (DISC-359), the extinguisher (DISC-360),
+the damage read-out (DISC-361), the custom charset's apostrophe (DISC-362).
 
 **Removed from this list (2026-08-16):** "the panic-wander precedence — three
 ROM paths reach `char_wander` and which wins when several apply is unresolved".

@@ -648,7 +648,8 @@ class PygameRenderer(
         self._open_joystick()
         # Edge-detect + auto-repeat state for the analogue/hat axes, so a held
         # direction repeats at a steady rate instead of firing every frame
-        # (the original's cursor repeat; rate is `[?]`, tuned for feel).
+        # (the original's cursor repeat: one step a pass, 7.829 Hz measured,
+        # DISC-358 - see `_JOY_REPEAT_RATE`).
         self._joy_last: tuple[int, int] = (0, 0)
         self._joy_repeat_in: float = 0.0
         self._joy_fire_was_down = False

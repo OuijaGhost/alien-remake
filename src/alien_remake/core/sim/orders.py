@@ -372,8 +372,9 @@ class OrderMixin(SimulationState):
         """Resolve a ``USE`` of the held item — the effect depends on the item.
 
         FV-1.5 provenance (docs/re/FAITHFULNESS.md): the utility effects are the
-        modelled ones — the **tracker** takes a reading (its precision is `[?]`),
-        the **extinguisher** fights the room's acid/fire damage (amount `[?]`),
+        modelled ones — the **tracker** takes a reading (one room's movement
+        latch, DISC-348), the **extinguisher** silences the room's alarm for one
+        charge and never repairs damage (D-066, DISC-360),
         the **cat box** catches Jones. There is **no "stun"** — the earlier "net /
         electric prod stun it" comment described a mechanic FV-1.1 removed.
 

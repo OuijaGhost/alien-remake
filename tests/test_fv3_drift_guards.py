@@ -489,7 +489,7 @@ def test_one_current_character_at_a_time() -> None:
 #: placeholder needs a `PV-nn` entry in `todo.md` before the count is raised
 #: here. If it fails because the count went *down*, that is good news: lower
 #: the number and tick the PV item.
-_PLACEHOLDER_BUDGET = 42  # PV-40..PV-43 filed 2026-12-10; DISC-357 closed one
+_PLACEHOLDER_BUDGET = 35  # PV-40..PV-45 filed; stale prose closed 2026-12-10 (Z1)
 
 
 def _placeholder_count() -> int:

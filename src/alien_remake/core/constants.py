@@ -337,10 +337,9 @@ UPDATED_ALIEN_DAMAGE_TO_KILL = 10
 # Corrosion is real and fast.
 #
 # The rate here is one point per action cycle, which is the right order of
-# magnitude for that observation. [?] the exact cadence, and the two unmodelled
-# gates, still want a proper trace.
-#: **The magnitude is decoded; the CADENCE is the `[?]` (DISC-288, measured
-#: 2026-08-29, CLOSED the same day).** `$8ED0` is a single `INC`, so one point
+# magnitude for that observation; the cadence and both gates are traced below.
+#: **The magnitude is decoded; the cadence was the open question (DISC-288,
+#: measured 2026-08-29, CLOSED the same day).** `$8ED0` is a single `INC`, so one point
 #: per application, and that was never in doubt once the opcode was read.
 #:
 #: **The cadence, now decoded.** `$8EC0` applies it only when both gates pass:
@@ -1044,7 +1043,8 @@ AUTO_DESTRUCT_TICKS = (AUTO_DESTRUCT_MINUTES + 1) * AUTO_DESTRUCT_SUBTICKS
 # (press-any-key), the "WELCOME TO ALIEN" front-end menu (1 ALIEN / Q QUIT), the
 # "DO YOU WANT INSTRUCTIONS? (Y OR N)" prompt, a "LOADING…. / PLUG JOYSTICK INTO
 # PORT TWO" interstitial, and only THEN the animated title. The two loading
-# interstitials are timed cards (no input); their durations are [?] calibration.
+# interstitials are timed cards (no input): LOADING MENU is measured
+# (`LOADING_MENU_TICKS`), LOADING... is drive I/O (`LOADING_PLAY_TICKS`).
 # **PV-26 closed 2026-08-07 (D-172) - COMPUTED, not guessed, and both were
 # ~5x too fast.** `delay ($561E)` is a countable loop: body 6+6+2+4+6+6+6+6+2 =
 # 44 cycles + a 3-cycle branch = 47 per inner iteration, 256 inner x 256 outer,
