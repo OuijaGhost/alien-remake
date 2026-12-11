@@ -14,10 +14,18 @@ anything outside the verified set raises :class:`CpuError` instead of guessing �
   ever does, we want to know, not silently compute the binary result),
 - blowing the caller's instruction budget (a hang would otherwise spin forever).
 
+Cycles are counted (``Cpu.cycles``): the NMOS base count of each legal
+opcode, plus one for a taken branch, one more when it crosses a page, and one
+for an indexed read that crosses a page. The intro driver uses them to let the
+SID envelopes run between the player's writes inside one IRQ (PV-46): voice 1
+is gated off and back on 26 cycles apart (`$9135`/`$9149`), and those cycles
+of release are what keep a full envelope from wrapping to 0.
+
 Deliberately **not** modelled, because the driver invokes the game's IRQ
-handler directly at the simulated jiffy cadence: cycle counting, interrupt
-delivery/RTI timing, and the I/O chips themselves (the :class:`MemoryBus` hooks
-let the driver stand in for the few registers the player reads).
+handler directly at the simulated jiffy cadence: interrupt delivery/RTI
+timing, VIC cycle stealing, and the I/O chips themselves (the
+:class:`MemoryBus` hooks let the driver stand in for the few registers the
+player reads).
 """
 
 from __future__ import annotations
@@ -29,6 +37,44 @@ from alientools.m6502.opcodes import LEGAL
 _BRANCH_MNEMONICS = frozenset(
     {"BCC", "BCS", "BEQ", "BNE", "BMI", "BPL", "BVC", "BVS"}
 )
+
+#: Instructions that only read their operand: an indexed address crossing a
+#: page costs them one extra cycle (stores and read-modify-writes always pay).
+_READS = frozenset(
+    {"ADC", "AND", "BIT", "CMP", "CPX", "CPY", "EOR", "LDA", "LDX", "LDY",
+     "ORA", "SBC"}
+)
+_STORES = frozenset({"STA", "STX", "STY"})
+_RMW = frozenset({"ASL", "LSR", "ROL", "ROR", "INC", "DEC"})
+_READ_CYCLES = {"imm": 2, "zp": 3, "zpx": 4, "zpy": 4, "abs": 4, "abx": 4,
+                "aby": 4, "izx": 6, "izy": 5}
+_STORE_CYCLES = {"zp": 3, "zpx": 4, "zpy": 4, "abs": 4, "abx": 5, "aby": 5,
+                 "izx": 6, "izy": 6}
+_RMW_CYCLES = {"acc": 2, "zp": 5, "zpx": 6, "abs": 6, "abx": 7}
+_FIXED_CYCLES = {"PHA": 3, "PHP": 3, "PLA": 4, "PLP": 4, "JSR": 6, "RTS": 6,
+                 "RTI": 6, "BRK": 7}
+
+
+def _base_cycles(mnemonic: str, mode: str) -> int:
+    """The NMOS 6502's cycle count for one legal opcode (no penalties)."""
+    if mnemonic in _FIXED_CYCLES:
+        return _FIXED_CYCLES[mnemonic]
+    if mnemonic == "JMP":
+        return 5 if mode == "ind" else 3
+    if mnemonic in _BRANCH_MNEMONICS:
+        return 2
+    if mnemonic in _STORES:
+        return _STORE_CYCLES[mode]
+    if mnemonic in _RMW:
+        return _RMW_CYCLES[mode]
+    if mode == "imp":
+        return 2
+    return _READ_CYCLES[mode]
+
+
+_CYCLES: dict[int, int] = {
+    op: _base_cycles(mnemonic, mode.name) for op, (mnemonic, mode) in LEGAL.items()
+}
 
 
 class CpuError(RuntimeError):
@@ -91,6 +137,10 @@ class Cpu:
         self.d = False  # decimal
         self.v = False  # overflow
         self.n = False  # negative
+        #: Machine cycles executed, counted to the end of each instruction
+        #: (a store's write and a load's read land on its last cycle).
+        self.cycles = 0
+        self._crossed = False  # the last indexed operand crossed a page
 
     # ------------------------------------------------------------------ util
 
@@ -157,9 +207,13 @@ class Cpu:
         if mode_name == "abs":
             return self._fetch_word()
         if mode_name == "abx":
-            return (self._fetch_word() + self.x) & 0xFFFF
+            base = self._fetch_word()
+            self._crossed = (base & 0xFF) + self.x > 0xFF
+            return (base + self.x) & 0xFFFF
         if mode_name == "aby":
-            return (self._fetch_word() + self.y) & 0xFFFF
+            base = self._fetch_word()
+            self._crossed = (base & 0xFF) + self.y > 0xFF
+            return (base + self.y) & 0xFFFF
         if mode_name == "ind":
             # JMP ($nnnn) — with the authentic NMOS page-wrap bug.
             ptr = self._fetch_word()
@@ -172,6 +226,7 @@ class Cpu:
         if mode_name == "izy":
             ptr = self._fetch()
             base = self.bus.read(ptr) | (self.bus.read((ptr + 1) & 0xFF) << 8)
+            self._crossed = (base & 0xFF) + self.y > 0xFF
             return (base + self.y) & 0xFFFF
         if mode_name == "rel":
             offset = self._fetch()
@@ -238,6 +293,7 @@ class Cpu:
                 f"opcode ${opcode:02X} at ${op_addr:04X} is outside the legal set"
             )
         mnemonic, mode = entry
+        self.cycles += _CYCLES[opcode]
 
         if mnemonic == "BRK":
             raise CpuError(f"BRK at ${op_addr:04X} — executing data?")
@@ -252,6 +308,7 @@ class Cpu:
                 "BVC": not self.v, "BVS": self.v,
             }[mnemonic]
             if taken:
+                self.cycles += 1 + ((target ^ self.pc) >> 8 != 0)
                 self.pc = target
             return
 
@@ -279,7 +336,10 @@ class Cpu:
             self.pc = lo | (hi << 8)
             return
 
+        self._crossed = False
         addr = self._resolve(mode.name)
+        if self._crossed and mnemonic in _READS:
+            self.cycles += 1
 
         if mnemonic == "LDA":
             assert addr is not None

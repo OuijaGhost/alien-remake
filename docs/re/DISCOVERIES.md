@@ -394,6 +394,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-368](#disc-368-re-recorded-on-the-wav-device-the-title-music-s-filter-does-sweep-and-the-siren-sweeps-at-0-533-s) | 2026-12-10 | re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s |
 | [DISC-369](#disc-369-updated-s-alien-takes-14-wounds-owner-s-choice) | 2026-12-10 | UPDATED's Alien takes 14 wounds (owner's choice) |
 | [DISC-370](#disc-370-the-sid-envelope-is-now-the-chip-s-counter-the-title-filter-sweep-follows-it) | 2026-12-11 | the SID envelope is now the chip's counter; the title filter sweep follows it |
+| [DISC-371](#disc-371-the-title-music-s-voices-hold-full-volume-because-the-gate-on-comes-26-cycles-after-the-gate-off) | 2026-12-11 | the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17588,3 +17589,28 @@ kept. The capture's VICE ran reSIDfp as an **8580** (`vice.ini SidModel=2`).
 The envelope logic is the same digital design on the 6581, but the filter
 curve is not, so D-016's filter is not re-fitted from this capture. 25 s
 render peak 0.84 -> 0.84, no clipped samples. PV-46 closed.
+
+## DISC-371 - the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off
+
+**Found:** 2026-12-11 by the owner's listen to DISC-370's render: "once every
+8 or so seconds it hard cuts the volume and then raises slowly".
+
+Voices 1 and 2 play with AD `$F0` / SR `$F0` (`$9018`-`$901D`): an 8-second
+attack to 255, sustain 255, release 0. The player re-gates each note as
+gate off at `$9135`, four stores, gate on at `$9149`, which is **26 cycles**
+apart. On the chip, release 0 (9 cycles a step) takes the counter to about
+253 in that gap, and the attack climbs back. The remake applied both writes
+at the same instant. Attack from exactly 255 wraps the counter to 0 (the
+chip does this; reSID's source records it from ENV3 samples). So every note
+after the first swell cut the voice and restarted the 8-second attack.
+VICE's own audio (`out/infra/vice_sid_title.wav`) holds a steady level
+after the first swell.
+
+**Action:** the intro's 6502 core counts NMOS cycles (`Cpu.cycles`, base
+count plus taken-branch and page-cross penalties), and `render_intro` runs
+the envelopes for the cycles between SID accesses inside each IRQ
+(`SidSynth.advance_envelopes`, taken back from the next samples so the
+stream's clock is unchanged). Voices 1 and 2 now hold at 253-255. As a side
+effect, ENV3 is read at its real cycle too: cutoff exact 79 -> **94**/160,
+within 2 106 -> 111. The full render has no clipped samples (peak 0.87).
+`out/intro.wav` and the SFX WAVs were re-rendered.

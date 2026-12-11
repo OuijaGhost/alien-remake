@@ -99,6 +99,9 @@ class _Envelope:
         self._sustain = 0
         self._release = 0
         self._period = RATE_PERIODS[0]
+        # Cycles already run by `advance` that the next samples must not
+        # run again, so the envelope's clock stays the stream's clock.
+        self._ahead = 0
 
     @property
     def level(self) -> float:
@@ -162,11 +165,32 @@ class _Envelope:
         if period is not None:
             self._exp_period = period
 
+    def advance(self, cycles: int) -> None:
+        """Run ``cycles`` phi2 cycles now, ahead of the sample stream.
+
+        The intro driver calls this between SID writes made inside one IRQ,
+        so a gate-off and the gate-on 26 cycles later see the release the
+        chip runs in between (PV-46). The cycles are taken back from the
+        following samples.
+        """
+        if cycles > 0:
+            self._run(cycles)
+            self._ahead += cycles
+
     def step(self) -> float:
         """Advance one output sample's worth of phi2 cycles; return the level."""
         frac = self._cycle_frac + self._cycles_per_sample
         cycles = int(frac)
         self._cycle_frac = frac - cycles
+        if self._ahead:
+            used = min(self._ahead, cycles)
+            self._ahead -= used
+            cycles -= used
+        if cycles:
+            self._run(cycles)
+        return self.counter / 255.0
+
+    def _run(self, cycles: int) -> None:
         rate = self._rate
         while cycles:
             period = self._period
@@ -180,7 +204,6 @@ class _Envelope:
             rate = 0
             self._tick()
         self._rate = rate
-        return self.counter / 255.0
 
 
 class _Voice:
@@ -340,6 +363,12 @@ class SidSynth:
         # resonance produces. Floored at 0.5 — still clearly resonant, stable
         # under a fast-changing cutoff.
         self._q = max(0.5, 2.0 - 1.5 * (resonance / 15.0))
+
+    def advance_envelopes(self, cycles: int) -> None:
+        """Run every voice's envelope ``cycles`` phi2 cycles ahead of the
+        sample stream (see :meth:`_Envelope.advance`)."""
+        for voice in self.voices:
+            voice.env.advance(cycles)
 
     @property
     def env3(self) -> int:

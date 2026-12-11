@@ -131,11 +131,27 @@ def render_intro(
 
     frame = -1  # init-phase writes are logged as frame -1
     writes: list[tuple[int, int, int]] = []
+    # The CPU cycle the envelopes were last brought up to inside this IRQ:
+    # each SID access first runs them for the cycles since (PV-46), so the
+    # player's gate-off, four stores and gate-on (`$9135`-`$9149`, 26 cycles)
+    # let the release act as it does on the chip.
+    synced = 0
+
+    def sync_envelopes() -> None:
+        nonlocal synced
+        synth.advance_envelopes(cpu.cycles - synced)
+        synced = cpu.cycles
 
     def on_write(addr: int, value: int) -> None:
         if SID_BASE <= addr <= SID_LAST:
+            if frame >= 0:
+                sync_envelopes()
             synth.write(addr - SID_BASE, value)
             writes.append((frame, addr - SID_BASE, value))
+
+    def read_env3() -> int:
+        sync_envelopes()
+        return synth.env3
 
     bus.write_listener = on_write
     # Every simulated interrupt is a CIA jiffy tick: $D019 reads "no raster
@@ -143,7 +159,7 @@ def render_intro(
     # docs; the raster branch is an audio-silent no-op in the intro phase).
     bus.read_hooks[VIC_IRQ_FLAG] = lambda: 0x00
     # The player modulates the filter with voice 3's envelope each jiffy.
-    bus.read_hooks[SID_ENV3] = lambda: synth.env3
+    bus.read_hooks[SID_ENV3] = read_env3
     bus.read_hooks[SID_OSC3] = lambda: 0x00  # unused on the intro path
 
     cpu = Cpu(bus)
@@ -155,6 +171,7 @@ def render_intro(
     samples_per_frame = sample_rate / JIFFY_HZ
     pending = 0.0
     for frame in range(n_frames):
+        synced = cpu.cycles
         cpu.pc = IRQ_HANDLER
         cpu.run(stop=lambda pc: pc >= KERNAL_BASE, max_instructions=200_000)
         pending += samples_per_frame

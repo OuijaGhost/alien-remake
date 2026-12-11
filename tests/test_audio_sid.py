@@ -266,3 +266,23 @@ def test_lowering_the_rate_below_the_running_count_wraps_15_bits() -> None:
     for _ in range(RATE_PERIODS[0] + 1):
         env.step()
     assert env.counter == 1
+
+
+def test_a_full_envelope_regated_at_once_wraps_but_not_after_release() -> None:
+    """PV-46: attack from 255 flips the counter to 0 (the chip does this, as
+    reSID records from ENV3 samples); the player avoids it because its
+    gate-off and gate-on are 26 cycles apart, long enough for release 0 to
+    step the counter down first."""
+    for gap, expect_wrap in ((0, True), (26, False)):
+        synth, env = _env_at_one_cycle_per_sample()
+        synth.write(0x13, 0xF0)  # attack 15, decay 0 (voice 1's title AD)
+        synth.write(0x14, 0xF0)  # sustain 15, release 0
+        synth.write(0x12, 0x01)
+        env.counter = 255
+        env._state = 2  # decay, held at sustain 255
+        synth.write(0x12, 0x00)  # gate off
+        synth.advance_envelopes(gap)
+        synth.write(0x12, 0x01)  # gate on
+        for _ in range(40_000):  # past one attack-15 period
+            env.step()
+        assert (env.counter < 10) is expect_wrap, (gap, env.counter)
