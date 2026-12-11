@@ -495,24 +495,22 @@ def test_updated_is_still_winnable_with_the_breach_gates_on() -> None:
     that quietly makes UPDATED unwinnable again fails fast, the same
     function DISC-258's original test served for the un-gated question.
     """
-    # **Seed 0 -> 3 (DISC-327), 3 -> 0 (DISC-330), 0 -> 11 (DISC-335).** Each
-    # Alien fix reroutes every seeded game. After DISC-341 (broken crew wander
-    # instead of obeying) the re-sweep finds 3 of 16 won with the gates on
-    # (seeds 0, 13, 14).
-    # DISC-344: after ATTACK took its real countdown the re-sweep finds 1 of
-    # 16 won with the gates on (seed 14). DISC-363 (the Alien's real opening,
-    # in the ducting with a rolled first room): 0 of seeds 0-15, 1 of 0-31
-    # (seed 16). The win rate is box Z3, the owner's call.
-    outcome, damage, ticks = winnability_sweep.play(
-        16, cap=6000, weapon_breach_gates=True,
+    # **DISC-366: played as the UPDATED preset actually is.** Every pin before
+    # this one (seeds 0, 3, 11, 14, 16) came from `winnability_sweep.play`,
+    # which builds the game with ORIGINAL's Alien start, opening death and
+    # android and only switches the gates on. `tools/updated_tuning.py` plays
+    # the real preset (random start/death/android, patient Jones, gates on):
+    # its naive hunter wins 12 of 24, the planned squad 20 of 24.
+    import updated_tuning
+
+    outcome, ticks = updated_tuning.play(
+        0, "naive", K.UPDATED_ALIEN_DAMAGE_TO_KILL, K.UPDATED_ALIEN_CORRODE_RATE,
     )
     assert outcome == "won", (
-        f"seed 16 is a known-winnable UPDATED game (alien damage "
-        f"{damage}/{K.UPDATED_ALIEN_DAMAGE_TO_KILL}, phase after {ticks} "
+        f"seed 0 is a known-winnable UPDATED game ({outcome} after {ticks} "
         "ticks) - if this regresses, the retuned gate or "
         "UPDATED_ALIEN_DAMAGE_TO_KILL has moved without re-sweeping"
     )
-    assert damage >= K.UPDATED_ALIEN_DAMAGE_TO_KILL
 
 
 @pytest.mark.xfail(strict=False, reason="DISC-344: with ATTACK taking its real countdown and broken crew panicking instead of attacking (DISC-341), the sweep's simple hunter policy wins 0 of 16 seeds. The rules are oracle-verified; a policy that wins the faithful game, or a retune, is box Z3 (the owner's call).")

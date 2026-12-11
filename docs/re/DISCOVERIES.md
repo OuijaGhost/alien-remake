@@ -389,6 +389,9 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-363](#disc-363-a-new-game-the-alien-starts-in-the-ducting-with-a-rolled-first-room-and-jones-in-cargopod-2) | 2026-12-10 | a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2 |
 | [DISC-364](#disc-364-grille-bursts-open-stays-on-row-23-until-the-alien-s-next-turn) | 2026-12-10 | "Grille bursts open" stays on row 23 until the Alien's next turn |
 | [DISC-365](#disc-365-the-delay-long-banners-original-freezes-updated-holds-pv-44-owner-s-decision) | 2026-12-10 | the delay_long banners: ORIGINAL freezes, UPDATED holds (PV-44, owner's decision) |
+| [DISC-366](#disc-366-updated-played-as-the-preset-really-is-50-for-a-naive-hunter-83-for-a-planned-squad) | 2026-12-10 | UPDATED, played as the preset really is: 50% for a naive hunter, 83% for a planned squad |
+| [DISC-367](#disc-367-a14-settled-the-idle-alien-is-inside-the-original-s-spread-on-its-own-random-numbers) | 2026-12-10 | A14 settled: the idle Alien is inside the original's spread on its own random numbers |
+| [DISC-368](#disc-368-re-recorded-on-the-wav-device-the-title-music-s-filter-does-sweep-and-the-siren-sweeps-at-0-533-s) | 2026-12-10 | re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17482,3 +17485,70 @@ drawing the banner, then clears it and resumes without catching the time up.
 UPDATED keeps running. `NOTICE_TICKS` is now `round(3.496 x TICK_HZ)` = 28 (was
 12, 1.5 s), so every row-24 banner is on screen 3.5 s in both presets. Test:
 `test_original_freezes_the_game_under_a_delay_long_banner`.
+
+## DISC-366 - UPDATED, played as the preset really is: 50% for a naive hunter, 83% for a planned squad
+
+**Measured:** 2026-12-10 for box Z3, `tools/updated_tuning.py 24`
+(`out/tuning/updated_tuning.json`).
+
+Every winnability figure behind DEC-044 and the Z3 note (6/16, then 3/16,
+1/16, and 1/32 after DISC-363) came from `winnability_sweep.play`, which
+builds the game with ORIGINAL's Alien start, opening death and android and
+only switches the breach gates on. The UPDATED preset also starts the Alien in
+a random room, draws the opening death and the android from the whole crew,
+and uses the patient Jones catch. Played that way, 24 seeds a cell:
+
+| player | kill at 6 | 8 | **10 (current)** | 14 |
+|---|---|---|---|---|
+| naive hunter (each crew member arms and charges alone) | 67% | 50% | **50%** | 25% |
+| squad (arm, hunt in threes, swing only together, rotate the shaken out) | 88% | 88% | **83%** | 71% |
+
+Losses were rare (0-4 of 24); the rest were still running at the 8000-pass
+cap (~17 minutes). `UPDATED_ALIEN_CORRODE_RATE` at 1/6 or 1/3 changed nothing
+measurable. Both players read the Alien's position directly, so these are
+upper bounds for a player who knows where it is. The UPDATED pin in
+`test_winnability.py` now plays the real preset (seed 0). The choice of
+threshold is the owner's (box Z3).
+
+## DISC-367 - A14 settled: the idle Alien is inside the original's spread on its own random numbers
+
+**Measured:** 2026-12-10, `Archive/oracle-probes/A14/clock_gate.py`
+(`out/oracle/A14/clock_gate.json`), against 16 original runs re-recorded on
+the current emulator build (`d26a4c441f`; every run's rolls equal its `$888F`
+entries and its pass ends plus re-entries equal its passes).
+
+On the plain Python RNG all 8 idle metrics are now inside the original's
+spread: duct-under-crew time 0.0139 +- 0.0062 against 0.0092 +- 0.0068 (it
+was 0.061 against 0.005 when A14 was blocked, before DISC-344 and later). The
+ROM's own generator was emulated three ways - `$887E[($A2 + $6519 + $651A) &
+15]` seeded from each run's own `$6519`/`$651A`, with `$A2` stepped
+independently, by a deterministic 7.46-jiffy pass clock, or replaying each
+run's recorded `$A2` - and none does better: independent and recorded also
+pass 8/8 with duct-under-crew further off (0.028, 0.038), and the clock puts
+surface time and room damage outside. The gap was the rules, since fixed, not
+the random-number stream. No change: the remake keeps its own RNG.
+
+## DISC-368 - re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s
+
+**Measured:** 2026-12-10 (owner's go-ahead; DISC-332's suspicion), a fresh
+x64sc started with `-sounddev wav` (WarpMode 0).
+
+* **D-074 re-recorded** (`Archive/vice-mcp/r20_sid_verify_wav.py`, 160
+  samples on the title): `$D416` (filter cutoff, fed from ENV3 by `$9039`)
+  takes **87 distinct values**; the dummy-device run read 0 throughout.
+  D-074's "the original has no filter sweep" was the dummy device. Against
+  the remake's own player (`r20_compare_wav.py`): melody and control registers
+  match (V1 freq hi 153/160, V2 156/160, V1 ctrl, FC lo, RES/FILT, MODE/VOL
+  160/160), and the cutoff rises and falls at the same moments, but only
+  44/160 cutoff values are exact - the remake's ENV3 runs low (154 vs 204, 39
+  vs 107). The voice-3 envelope D-074 retuned against zero readings needs
+  re-fitting to these: filed as PV-46. (The MCP's memory peek of
+  `$D41B`/`$D41C` still returns 0; the CPU's own reads are live.)
+* **D-148 re-recorded** (`sample_alert_sid.py`, 247 samples over 3 s, called
+  into `begin_active_play $4F90`): voices 1 and 2 are gated triangles, voice 3
+  an ungated sawtooth at `$0020`; voice 1's frequency-high byte ramps and
+  wraps every **0.5326 s** (5 periods, 0.525-0.548), voice 2 sitting `$40`
+  above. D-148's "VICE does not implement OSC3" was the dummy device. The
+  remake's `ALERT_PERIOD_S` is 0.5321 s: confirmed. (`capture_alert_sid.py`'s
+  PC-jump into `$4F90` does not run the routine through - voice 1 never
+  became a triangle - and is superseded by the call.)
