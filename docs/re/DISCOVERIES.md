@@ -380,6 +380,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-354](#disc-354-the-engine-fire-burns-on-the-pass-its-counter-wraps) | 2026-12-08 | the engine fire burns on the pass its counter wraps |
 | [DISC-355](#disc-355-in-play-the-jiffy-handler-runs-58-85-times-a-second-not-60) | 2026-12-08 | in play the jiffy handler runs 58.85 times a second, not 60 |
 | [DISC-356](#disc-356-delay-long-is-3-5-s-with-the-machine-running-the-front-end-cards-and-the-malfunction-banner-follow) | 2026-12-08 | `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow |
+| [DISC-357](#disc-357-the-hull-breach-spiral-is-31-passes-about-8-6-s) | 2026-12-08 | the hull-breach spiral is 31 passes, about 8.6 s |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17249,3 +17250,21 @@ row-24 hold (`NOTICE_TICKS`). Not changed: `NOTICE_TICKS` (12 ticks, 1.5 s)
 - the original freezes the world for 3.5 s, and how the remake presents that
 is the owner's call (PV-44). The DMA figures are c64oracle's VIC model; a
 VICE cross-check could move the long cards by 2-3 ticks.
+
+## DISC-357 - the hull-breach spiral is 31 passes, about 8.6 s
+
+**Found:** 2026-12-08 by the oracle investigation
+(`breach-spiral-31-passes-121-cells-per-frame`); fixed 2026-12-10.
+
+`hull_breach $5D17` blanks once (`$5D2E JSR animate_fill_row`), then runs the
+`$5D11` palette (02 08 07 01 07 08) **five** times (`$5D7D INC $5C41 / $5D83
+CMP #$05`): 31 passes. Each pass makes 1013 stores through `anim_sound_tick
+$5CEA`'s delay loop, about 0.278 s a pass; `$5D17` to `$5D8F` measures
+8.61-8.63 s. The remake drew 7 passes at a guessed 60 cells a frame (~4 s, a
+`[?]`). Also seen: `$5DAD` sends a ship whose NARCISSUS has launched (`$64E3`)
+back to `$5D5B` for more colour passes, with nothing on the path clearing the
+flag. In the remake a launch ends the game, so no breach can follow one and
+that path is not drawn.
+
+**Action:** `_BREACH_CELLS_PER_FRAME` 121, `_BREACH_REPEATS` 5; the palette
+cycles. The `[?]` is closed and the placeholder ratchet lowered.

@@ -132,25 +132,31 @@ BREACH_SPIRAL: tuple[int, ...] = tuple(breach_spiral_cells())
 class EndScreenMixin(RendererState):
     """The end-of-game screen. Mixed into :class:`~.pygame_app.PygameRenderer`."""
 
-    #: `[?]` **The one thing here that is not decoded.** The ROM's pace comes
-    #: from `anim_sound_tick ($5CEA)`'s delay loop running once per cell, which
-    #: has no clean frame equivalent; this is chosen so all seven passes take
-    #: about four seconds at `_FRAME_HZ`, which is the right order of magnitude
-    #: for the ROM's ~7,000 delayed writes. Everything else — the cell order,
-    #: the palette, the pass count — is the machine's.
-    _BREACH_CELLS_PER_FRAME = 60
+    #: **[C anim_sound_tick $5CEA / hull_breach $5D7D-$5D8C + oracle] DISC-357.**
+    #: Each of the 31 passes makes 1013 stores (1012 on-screen cells and the
+    #: off-screen `$03FF`), each through `anim_sound_tick`'s delay loop, at
+    #: about 274k phi2 = 0.278 s a pass: `$5D17` to `$5D8F` measures 8.61-8.63 s.
+    #: 1013 / 0.278 s / 30 fps = 121 cells a frame.
+    _BREACH_CELLS_PER_FRAME = 121
+    #: `$5D7D INC $5C41 / $5D83 CMP #$05`: the palette runs five times.
+    _BREACH_REPEATS = 5
 
     def _draw_breach_animation(self) -> bool:
         """The burning-ship spiral — **[C hull_breach $5D17].** True while running.
 
-        Seven passes over `BREACH_SPIRAL`, in the ROM's own order::
+        Thirty-one passes over `BREACH_SPIRAL`, in the ROM's own order::
 
             5D2E  JSR animate_fill_row     ; pass 0: blank the screen ($20)
-            5D63  loop Y=0..5:             ; passes 1-6: colour RAM,
+            5D63  loop Y=0..5:             ; then colour RAM,
                     $64DD = $5D11,Y        ;   RED ORANGE YELLOW WHITE
                     $FC = $D9              ;   YELLOW ORANGE
                     JSR animate_fill_row
+            5D7D  INC $5C41 / CMP #$05     ; ...five times over (DISC-357)
             5C6A  LDA #$00 / STA $D020     ; ...and the border ends BLACK
+
+        (`$5DAD` sends a ship whose NARCISSUS has launched, `$64E3`, back to
+        `$5D5B` for more colour passes; the remake's launch ends the game, so
+        no breach can follow one and that path is not drawn.)
 
         The remake has no separate colour RAM, so the blanking pass paints the
         field black and each colour pass paints its own colour over the cells
@@ -158,7 +164,7 @@ class EndScreenMixin(RendererState):
         screen already filled with `$A0` solids ($5D48).
         """
         total = len(BREACH_SPIRAL)
-        passes = 1 + len(_BREACH_PALETTE)
+        passes = 1 + self._BREACH_REPEATS * len(_BREACH_PALETTE)
         drawn = self._frame_count * self._BREACH_CELLS_PER_FRAME
         if drawn >= total * passes:
             return False                      # finished; fall through
@@ -167,7 +173,7 @@ class EndScreenMixin(RendererState):
         for p in range(done_passes + 1):
             colour = (
                 c64.rgb(c64.BLACK) if p == 0
-                else c64.rgb(_BREACH_PALETTE[p - 1])
+                else c64.rgb(_BREACH_PALETTE[(p - 1) % len(_BREACH_PALETTE)])
             )
             upto = total if p < done_passes else into
             for off in BREACH_SPIRAL[:upto]:
