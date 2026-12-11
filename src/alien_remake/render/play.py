@@ -370,9 +370,29 @@ def co_occupants(state: GameState, crew: CrewMember) -> list[str]:
     ]
 
 
+def damage_digits(damage: int) -> str:
+    """The two characters `damage_display_char ($8EEF)` writes for a room.
+
+    **[C $8EEF-$8F07] DISC-361**::
+
+        LDA $653F,X / LSR A / BCC +   ; odd -> '5' ($B5), even -> '0' ($B0)
+        STA $070C
+        LDA $653F,X / LSR A / ADC #$B0 / STA $070B
+
+    so the read-out is ``5 x damage`` while that fits in two digits. Past 19
+    the tens digit is not clamped: screen code `$B0 + damage/2` runs on into
+    `:;<=>?` and then the letters. Codes this font cannot name (`$40`, and
+    past `$5A`) fall back to the last representable one, `?`.
+    """
+    tens = (0x30 + (damage >> 1)) & 0x7F
+    if not (0x30 <= tens <= 0x3F or 0x41 <= tens <= 0x5A):
+        tens = 0x3F
+    return chr(tens) + ("5" if damage & 1 else "0")
+
+
 def bottom_panel_rows(
     room_name: str,
-    damage_pct: int,
+    damage: int,
     crew_name: str,
     status: str,
     morale: str,
@@ -403,7 +423,7 @@ def bottom_panel_rows(
     put(_ROOM_ROW, 0, room_name[:_NAME_W])
     put(_ROOM_ROW, _TEMPLATE_COL, ":")
     put(_ROOM_ROW, _TEMPLATE_COL + 2, "damage")
-    put(_ROOM_ROW, _DAMAGE_COL, f"{min(99, damage_pct):02d}%")
+    put(_ROOM_ROW, _DAMAGE_COL, damage_digits(damage) + "%")   # $070B/$070C
 
     put(_CREW_ROW, 0, crew_name[:_NAME_W])
     put(_CREW_ROW, _TEMPLATE_COL + 1, "is")
@@ -1026,7 +1046,6 @@ class PlayMixin(RendererState):
         # Real structural (acid) damage for this room, as a % of the breach
         # threshold (full disassembly §8.6).
         damage = state.room_damage.get(crew.room_id, 0)
-        dmg_pct = 100 * damage // constants.HULL_BREACH_THRESHOLD
         here = co_occupants(state, crew)
         # **[C $7DCB] D-163** — `fear_band` reads `$6571`, the *derived*
         # composure, so the panel word includes the companion-support term
@@ -1036,7 +1055,7 @@ class PlayMixin(RendererState):
             self._sim.morale_for(crew) if self._sim is not None else crew.morale
         )
         rows = bottom_panel_rows(
-            room_name, dmg_pct, crew.name, crew.status, morale, here
+            room_name, damage, crew.name, crew.status, morale, here
         )
         for row, band_ix in ((_ROOM_ROW, 1), (_CREW_ROW, 2), (_ALSO_ROW, 2)):
             _, _, paper = _BOTTOM_BANDS[band_ix]

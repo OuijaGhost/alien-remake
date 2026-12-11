@@ -384,6 +384,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-358](#disc-358-a-held-direction-repeats-at-7-83-hz-not-7-5) | 2026-12-08 | a held direction repeats at 7.83 Hz, not 7.5 |
 | [DISC-359](#disc-359-the-heartbeat-and-tracker-pings-beat-every-divider-1-jiffies-in-play) | 2026-12-10 | the heartbeat and tracker pings beat every divider + 1 jiffies, in play |
 | [DISC-360](#disc-360-fight-fire-reads-the-character-s-first-held-object-and-only-extinguishers-8-10-work) | 2026-12-10 | FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work |
+| [DISC-361](#disc-361-the-room-damage-read-out-is-8eef-s-two-characters-hypersleep-verified) | 2026-12-10 | the room-damage read-out is `$8EEF`'s two characters; hypersleep verified |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17331,3 +17332,30 @@ remake accepted any extinguisher held or on the floor.
 the extinguisher to the character. Re-run: 0 of 600 differ. Not changed: the
 empty-extinguisher message (`$589E`, printed from `$4B5A` to `$0798`) is
 still not shown.
+
+## DISC-361 - the room-damage read-out is `$8EEF`'s two characters; hypersleep verified
+
+**Found:** 2026-12-10, box E8 (critic item 7).
+
+**Damage read-out.** `damage_display_char $8EEF` (callers `$4B14`, `$56AB`,
+`$7E06`, `$8EEB`) writes `$070C` = '5' (`$B5`) if `$653F,X` is odd, else '0',
+and `$070B` = `$B0 + damage/2`: 5 x damage while it fits in two digits, and
+past 19 the tens digit is not clamped. It runs on through `:;<=>?` and then
+the lowercase bank's capitals. Room damage can pass 20, because the breach
+fires only at exactly 20 (`sim` compares `d == HULL_BREACH_THRESHOLD`), so a
++2 hit steps over it. The remake showed `min(99, 100 * damage // 20)`.
+**Action:** `play.damage_digits` reproduces the two characters;
+`bottom_panel_rows` takes the raw cell. Screen codes the font cannot name
+(`$40`, past `$5A`; damage 32-33 and 86+) draw as `?`.
+
+**Hypersleep, verified, no change.** `Archive/oracle-probes/E8/hypersleep.py`
+calls `$5939` for every slot, as and not as the android: the android RTSes
+untouched (`$593C CPY $64C3`); anyone else gets `$64D1,Y` = 1 and location
+`$95`, then `reset_alien_turn $83F0` clears `$64FB`. 14/14 match the remake
+(`room_id = None`, android refused, the menu drops an uncommandable
+selection). The dispatcher's composure-0 / health-below-2 gates (`$5842`,
+`$5847`) are `_can_use_specials`.
+
+**Command monitor.** `command_monitor.damage_report`, `structural_warnings`
+and `crew_status` (GAME_SPEC shapes) are never drawn; only `items_in_room` and
+`crew_with_alien` feed the menu. Nothing to compare.
