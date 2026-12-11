@@ -69,8 +69,9 @@ Under player-paced turns these stop being the pacing; the turn is.
 |---|---|---|---|---|
 | `TICK_HZ` | 7.886 | - | the simulation's tick rate | the measured main-loop rate; every LOOP_COUNT below is counted against this and nothing else |
 | `MAIN_LOOP_HZ` | 7.886 | - | the ROM's own main-loop rate | measured on real hardware; also the cursor's repeat rate, which is why the sound debounce is derived from it |
-| `ANIM_HZ` | 6.666666666666667 | - | the sprite-animation rate | the 60 Hz jiffy divided by the ROM's 9-jiffy animation divider |
+| `ANIM_HZ` | 6.538888888888889 | - | the sprite-animation rate | the in-play jiffy divided by the ROM's 9-jiffy animation divider |
 | `JIFFY_HZ` | 60.0 | - | the C64's IRQ rate | a fact about the machine, not about the game |
+| `PLAY_JIFFY_HZ` | 58.85 | - | the jiffy rate the game's handler actually sees in play | measured in the oracle: ~2% of jiffies are lost at $EA7E (DISC-355) |
 | `IRQ_JIFFIES_PER_ANIM_TICK` | 9 | - | jiffies per animation step | the divider between the two rates above |
 | `SCREEN_FX_CHARS_PER_TICK` | 16 | - | the `screen_fx` typewriter's pace | not the original at all - the divider between the tick rate and how fast the boot/title/ending reveal types out, one character at a time |
 

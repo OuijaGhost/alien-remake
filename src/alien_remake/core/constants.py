@@ -39,10 +39,17 @@ from .gamedata_snapshot import MORALE_WORDS as _MORALE_WORDS
 #
 # Derivation: DISCOVERIES D-038, D-063, D-153, D-156.
 JIFFY_HZ = 60.0
+# **[C $4D89/$EA7E + oracle] DISC-355.** In play about 2% of CIA periods never
+# reach the jiffy handler: both raster paths leave through the KERNAL's
+# `$EA7E LDA $DC0D / RTI`, which acknowledges a timer-A underflow pending at
+# the same moment, so that jiffy is lost. Measured: 69-76 lost per 59.85 s,
+# 58.8-58.9 handler entries a second depending on the run. `JIFFY_HZ` stays
+# the CIA's own period (the front end's title music runs on it).
+PLAY_JIFFY_HZ = 58.85
 IRQ_JIFFIES_PER_ANIM_TICK = 9
-# The IRQ-derived animation rate (~6.67 Hz). Kept because it is what the IRQ
-# actually paces; it is NOT the world clock (that was the old approximation).
-ANIM_HZ = JIFFY_HZ / IRQ_JIFFIES_PER_ANIM_TICK
+# The IRQ-derived animation rate in play (~6.54 Hz). Kept because it is what
+# the IRQ actually paces; it is NOT the world clock (that is MAIN_LOOP_HZ).
+ANIM_HZ = PLAY_JIFFY_HZ / IRQ_JIFFIES_PER_ANIM_TICK
 
 # Measured on the real disk under emulation, not inferred: an execution
 # checkpoint on `main_loop ($719D)` counted 158 passes against 19,739,184

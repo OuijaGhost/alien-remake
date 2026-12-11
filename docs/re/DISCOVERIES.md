@@ -378,6 +378,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-352](#disc-352-before-counting-survivors-the-ending-zeroes-everyone-left-behind) | 2026-12-10 | before counting survivors the ending zeroes everyone left behind |
 | [DISC-353](#disc-353-catching-jones-matches-the-original-exactly-verified-no-change) | 2026-12-10 | catching Jones matches the original exactly (verified, no change) |
 | [DISC-354](#disc-354-the-engine-fire-burns-on-the-pass-its-counter-wraps) | 2026-12-08 | the engine fire burns on the pass its counter wraps |
+| [DISC-355](#disc-355-in-play-the-jiffy-handler-runs-58-85-times-a-second-not-60) | 2026-12-08 | in play the jiffy handler runs 58.85 times a second, not 60 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17203,3 +17204,18 @@ increment (DISC-331, not modelled). The remake burned on `tick % 256 == 0`,
 i.e. on the first pass and then 257, 513, ... **Action:** `GameState.fire_counter`
 (`$64CE`), stepped each pass; the burn runs when it wraps. New test pins
 pass 256.
+
+## DISC-355 - in play the jiffy handler runs 58.85 times a second, not 60
+
+**Found:** 2026-12-08 by the oracle investigation (`jiffy-rate-58p9-in-play`); fixed 2026-12-10.
+
+The CIA period is ~16,421 cycles (60.0 Hz), but both raster-IRQ paths leave
+through `$4D89 JMP $EA7E`, the KERNAL's `LDA $DC0D / RTI`. That read
+acknowledges a timer-A underflow pending at the same moment, so the jiffy
+never reaches `$4D19`. Measured lost at `$EA7E`: 75 and 69 per 59.85 s; the
+handler runs 58.8-58.9 times a second depending on the run, so the 9-jiffy
+animation tick is ~6.54 Hz, not 6.67. **Action:** `constants.PLAY_JIFFY_HZ =
+58.85`; `ANIM_HZ` derives from it (Jones's sprite steps every 5 remake frames
+at 30 fps, not 4); `JIFFY_HZ` stays the CIA's period. Not changed: the SFX
+renderer's `IRQ_HZ` (60), whose output is pinned to SID captures that would
+need re-recording (owner's call, D-074/D-148).

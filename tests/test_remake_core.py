@@ -21,7 +21,9 @@ def test_constants_trace_to_spec() -> None:
     # #$08, firing on the wrap below zero) — and it only drives sprites/sound.
     assert constants.IRQ_JIFFIES_PER_ANIM_TICK == 9
     # The IRQ paces sprite/sound animation only.
-    assert constants.ANIM_HZ == 60.0 / 9.0
+    # DISC-355: at the in-play jiffy rate, ~2% below the CIA's 60 Hz.
+    assert constants.ANIM_HZ == constants.PLAY_JIFFY_HZ / 9.0
+    assert 58.8 <= constants.PLAY_JIFFY_HZ <= 58.9
     # [C-live] R-29: the WORLD clock is the free-running main loop at $719D,
     # measured at 7.886 Hz (158 passes / 20.035 emulated s). It is NOT the
     # IRQ-derived animation rate — that conflation was the old approximation.
