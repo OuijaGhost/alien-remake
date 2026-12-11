@@ -567,9 +567,11 @@ one in `glyphs` puts the original back.
 
 ### Your own intro tune
 
-The intro is rendered by emulating the game's SID player into `out/intro.wav`.
-Put your own `intro.wav` in a folder ahead of `out/` on the search path and it
-plays instead — any length, looping the way the original does.
+The intro is rendered by emulating the game's SID player into `out/intro.wav`
+(the short opening plus one full pass of the tune) and `out/intro_loop.wav`
+(one pass, which repeats after it, as the original does). Put your own
+`intro.wav` in a folder ahead of `out/` on the search path and it plays
+instead — any length, looping whole.
 
 ### Your own sounds
 

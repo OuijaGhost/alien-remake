@@ -67,10 +67,10 @@ def derive_assets_from(nib: Path) -> "Iterator[DeriveStep]":
     ):
         yield DeriveStep(step, alientools_main(argv_) == 0)
 
-    from .audio.intro import DEFAULT_OUT, DEFAULT_PRG, render_intro, write_wav
+    from .audio.intro import DEFAULT_OUT, DEFAULT_PRG, write_intro
 
     if DEFAULT_PRG.exists():
-        write_wav(render_intro(DEFAULT_PRG), DEFAULT_OUT)
+        write_intro(DEFAULT_PRG, DEFAULT_OUT)
         yield DeriveStep("rendering the SID intro", True)
     else:
         yield DeriveStep("rendering the SID intro (skipped: ALIEN.prg missing)", True)

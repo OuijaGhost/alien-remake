@@ -395,6 +395,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-369](#disc-369-updated-s-alien-takes-14-wounds-owner-s-choice) | 2026-12-10 | UPDATED's Alien takes 14 wounds (owner's choice) |
 | [DISC-370](#disc-370-the-sid-envelope-is-now-the-chip-s-counter-the-title-filter-sweep-follows-it) | 2026-12-11 | the SID envelope is now the chip's counter; the title filter sweep follows it |
 | [DISC-371](#disc-371-the-title-music-s-voices-hold-full-volume-because-the-gate-on-comes-26-cycles-after-the-gate-off) | 2026-12-11 | the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off |
+| [DISC-372](#disc-372-the-title-tune-repeats-a-6120-jiffy-cycle-exactly-after-a-48-jiffy-lead-in) | 2026-12-11 | the title tune repeats a 6120-jiffy cycle exactly, after a 48-jiffy lead-in |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17614,3 +17615,37 @@ stream's clock is unchanged). Voices 1 and 2 now hold at 253-255. As a side
 effect, ENV3 is read at its real cycle too: cutoff exact 79 -> **94**/160,
 within 2 106 -> 111. The full render has no clipped samples (peak 0.87).
 `out/intro.wav` and the SFX WAVs were re-rendered.
+
+## DISC-372 - the title tune repeats a 6120-jiffy cycle exactly, after a 48-jiffy lead-in
+
+**Found:** 2026-12-11 by the owner's listen: "the song appears to end
+abruptly at 1:42".
+
+The player was run on its own (`$4DB8`, `$8FFC`, then `$4D08` once a jiffy,
+as `render_intro` does) and its state was compared jiffy by jiffy. Every
+byte of RAM `$0000-$CFFF` and every SID register except the cutoff `$D416`
+is identical at jiffy **48** and jiffy **6168**, so the tune repeats a
+**6120-jiffy (102.0 s)** cycle forever. `$D416` is left out because the
+player only copies ENV3 into it each jiffy (`[C $9039]`), and the envelope's
+rate-counter phase is chip state, not player state. The first 48 jiffies (two
+24-jiffy note steps) are a lead-in that never comes back. This replaces
+D-015's note that the pitch kept drifting past one 6144-jiffy sweep with no
+exact loop point. That 6144 is not the period: the write logs 6144 jiffies
+apart differ, the logs 6120 apart match.
+
+The remake rendered 6144 jiffies (102.4 s) and looped the whole file. So a
+listen ended 24 jiffies into the second pass, and in game every repeat
+restarted the lead-in and the voices' 8-second swell, which the original
+plays once.
+
+**Action:** `write_intro` renders once and cuts `out/intro.wav` (the lead-in
+plus the first cycle) and `out/intro_loop.wav` (exactly the next 6120 jiffies,
+4,498,200 samples at 44.1 kHz). The game plays `intro.wav` once and then
+queues the loop with `loops=-1` (`_start_intro_music`). A player's own
+`intro.wav` without a loop file beside it still loops whole. The synth's
+oscillator phases do not repeat with the cycle, so the cut is placed where
+the audio one cycle later matches best, within 120 jiffies after the first
+cycle (`_best_splice`, a 64-sample window). That is still exactly one cycle,
+only started at a different point. The wrap's step is 2178/32767, inside the
+waveform's ordinary steps (median 191, 99th percentile ~8300). Before, at the
+jiffy boundary, it was 27298. `intro.wav` is 104.74 s and the loop is 102.0 s.
