@@ -332,12 +332,14 @@ def test_tracker_alarm_is_a_pulse_train_at_the_roms_divider() -> None:
         (0xA9, 0x12, 0x8D, 0x03, 0x4D)
     )
     assert sfx.TRACKER_DIVIDER == 0x12
-    assert sfx.TRACKER_PERIOD_S == pytest.approx(0.30, abs=1e-6)
+    # DISC-359: reloaded on the wrap below zero (19 jiffies) at the in-play
+    # jiffy rate (DISC-355).
+    assert sfx.TRACKER_PERIOD_S == pytest.approx(19 / 58.85, abs=1e-6)
     pcm = sfx.render_pulse(
         sfx.TRACKER_VOICE_SETUP, sfx.TRACKER_VOICE, sfx.TRACKER_CONTROL_ON,
         sfx.TRACKER_DIVIDER, periods=3, sample_rate=22_050,
     )
-    assert len(pcm) // 2 == 3 * int(0.30 * 22_050)
+    assert len(pcm) // 2 == 3 * round(19 * 22_050 / 58.85)
 
 
 def test_heartbeat_rate_is_the_roms_composure_ladder() -> None:
@@ -383,7 +385,7 @@ def test_the_tracker_ping_is_a_looped_pulse_not_a_per_detection_cue() -> None:
     rom = _prg()
     assert rom[0x4D03 - _LOAD_ADDR] == 0x12
     assert sfx.TRACKER_DIVIDER == 0x12
-    assert sfx.TRACKER_PERIOD_S == pytest.approx(0x12 / sfx.IRQ_HZ)
+    assert sfx.TRACKER_PERIOD_S == pytest.approx((0x12 + 1) / sfx.PLAY_IRQ_HZ)
 
     sim = Simulation(rng=random.Random(3))
     user = next(c for c in sim.state.crew.values() if c.alive)

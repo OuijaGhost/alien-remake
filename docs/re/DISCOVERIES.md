@@ -382,6 +382,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-356](#disc-356-delay-long-is-3-5-s-with-the-machine-running-the-front-end-cards-and-the-malfunction-banner-follow) | 2026-12-08 | `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow |
 | [DISC-357](#disc-357-the-hull-breach-spiral-is-31-passes-about-8-6-s) | 2026-12-08 | the hull-breach spiral is 31 passes, about 8.6 s |
 | [DISC-358](#disc-358-a-held-direction-repeats-at-7-83-hz-not-7-5) | 2026-12-08 | a held direction repeats at 7.83 Hz, not 7.5 |
+| [DISC-359](#disc-359-the-heartbeat-and-tracker-pings-beat-every-divider-1-jiffies-in-play) | 2026-12-10 | the heartbeat and tracker pings beat every divider + 1 jiffies, in play |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17284,3 +17285,27 @@ remake rounded 30 fps / 7.886 to a whole 4 frames: 7.5 Hz. **Action:**
 `constants.JOY_REPEAT_HZ = 7.829`; the repeat counter is a fractional frame
 count that keeps its remainder, so gaps alternate 3 and 4 frames and the mean
 is 7.829 Hz. A new test holds a direction for 100 s and checks the mean.
+
+## DISC-359 - the heartbeat and tracker pings beat every divider + 1 jiffies, in play
+
+**Found:** 2026-12-10, box T6 (critic item 10), `Archive/oracle-probes/T6/heartbeat.py`
+(`out/oracle/T6/heartbeat.json`).
+
+`fear_alert $4E16` (callers `$436C`, `$7DC8`, with Y = `$64FB`) sets `$4D02`
+40/30/23/15 for composure >= 4 / 3 / 2 / else and `$64B5` = `$11`, confirmed
+by calling it in the oracle for composure 0-10. The IRQ's `$4D37 DEC $64B7 /
+BPL` reloads on the wrap *below* zero, so a beat is divider + 1 jiffies:
+measured 41.0 jiffies (0.698 s) at divider 40, and 15.75-16 at divider 15.
+The game calls `fear_alert` again by itself, so a lone `$4D02` poke reverts
+to the selected character's own rate. The jiffy rate stayed within
+58.76-59.13 Hz across the composure runs: the divider changes the heartbeat's
+tempo, not the jiffy rate (DISC-355). The tracker ping (`$4DD7 DEC $64B8 /
+BPL`, `$4D03` = `$12`) has the same shape: 19 jiffies.
+
+**What the remake did.** It rendered both pulse trains at divider / 60 s:
+0.667 s for a calm heartbeat (4.5% fast) and 0.300 s for the ping (0.323 s).
+
+**Action:** `sfx.render_pulse` uses divider + 1 at `PLAY_IRQ_HZ` (58.85,
+pinned equal to `constants.PLAY_JIFFY_HZ`); `TRACKER_PERIOD_S` follows. The
+SID captures are untouched (re-recording is the owner's call); the local
+`out/sfx_*.wav` cache, the remake's own synthesis, was re-exported.
