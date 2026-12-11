@@ -393,6 +393,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-367](#disc-367-a14-settled-the-idle-alien-is-inside-the-original-s-spread-on-its-own-random-numbers) | 2026-12-10 | A14 settled: the idle Alien is inside the original's spread on its own random numbers |
 | [DISC-368](#disc-368-re-recorded-on-the-wav-device-the-title-music-s-filter-does-sweep-and-the-siren-sweeps-at-0-533-s) | 2026-12-10 | re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s |
 | [DISC-369](#disc-369-updated-s-alien-takes-14-wounds-owner-s-choice) | 2026-12-10 | UPDATED's Alien takes 14 wounds (owner's choice) |
+| [DISC-370](#disc-370-the-sid-envelope-is-now-the-chip-s-counter-the-title-filter-sweep-follows-it) | 2026-12-11 | the SID envelope is now the chip's counter; the title filter sweep follows it |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17561,3 +17562,29 @@ at 14 wounds a naive hunter wins 25% of UPDATED games and a planned squad 71%
 (10 gave 50% and 83%). **Action:** `UPDATED_ALIEN_DAMAGE_TO_KILL` = 14; the
 UPDATED winnability pin moves to seed 5 (naive, won at pass 1204). ORIGINAL is
 untouched (50, the ROM's `CMP #$32`). Box Z3 closed.
+
+## DISC-370 - the SID envelope is now the chip's counter; the title filter sweep follows it
+
+**Found:** 2026-12-11 against DISC-368's WAV-device capture (PV-46).
+
+The title player copies ENV3 into the cutoff every call (`[C $9039]`), so
+the cutoff is voice 3's envelope. The remake's envelope was a smooth
+exponential stand-in (to 0.1% in the published decay time), which fell too
+fast after each peak (39 where the capture has 107). `_Envelope` is now the
+chip's: an 8-bit counter stepped once per rate period of phi2 cycles
+(`RATE_PERIODS`, 9..31251), linear attack, decay/release slowed by the
+divider at 93/54/26/14/6 (1, 2, 4, 8, 16, 30), and the 15-bit rate counter
+not reset on a rate change (the "ADSR delay"). Against the capture
+(`r20_compare_wav.py`, 160 samples): cutoff exact 44 -> **79**, within 2
+59 -> 106, within 8 -> 120; every other register is unchanged (153-160/160).
+
+What is left is the delay itself. Voice 3 re-gates each note right after a
+new `$D413`, so whether a note waits up to ~1.7 jiffies for the counter to
+wrap depends on the rate counter's cycle phase, which runs on from power-on.
+Without the wrap, the onsets fit and the later samples miss (57 exact).
+With it, the reverse (79). Taking either outcome per sample, 126/160 are
+within 4. No run reproduces VICE's phase note for note, so the chip rule is
+kept. The capture's VICE ran reSIDfp as an **8580** (`vice.ini SidModel=2`).
+The envelope logic is the same digital design on the 6581, but the filter
+curve is not, so D-016's filter is not re-fitted from this capture. 25 s
+render peak 0.84 -> 0.84, no clipped samples. PV-46 closed.
