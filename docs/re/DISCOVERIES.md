@@ -383,6 +383,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-357](#disc-357-the-hull-breach-spiral-is-31-passes-about-8-6-s) | 2026-12-08 | the hull-breach spiral is 31 passes, about 8.6 s |
 | [DISC-358](#disc-358-a-held-direction-repeats-at-7-83-hz-not-7-5) | 2026-12-08 | a held direction repeats at 7.83 Hz, not 7.5 |
 | [DISC-359](#disc-359-the-heartbeat-and-tracker-pings-beat-every-divider-1-jiffies-in-play) | 2026-12-10 | the heartbeat and tracker pings beat every divider + 1 jiffies, in play |
+| [DISC-360](#disc-360-fight-fire-reads-the-character-s-first-held-object-and-only-extinguishers-8-10-work) | 2026-12-10 | FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17309,3 +17310,24 @@ BPL`, `$4D03` = `$12`) has the same shape: 19 jiffies.
 pinned equal to `constants.PLAY_JIFFY_HZ`); `TRACKER_PERIOD_S` follows. The
 SID captures are untouched (re-recording is the owner's call); the local
 `out/sfx_*.wav` cache, the remake's own synthesis, was re-exported.
+
+## DISC-360 - FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work
+
+**Found:** 2026-12-10, box E8 (critic item 7),
+`Archive/oracle-probes/E8/fight_fire.py`: 600 generated cases, `$5889` called
+in the oracle against `_fight_fire`. First run: 149 differed.
+
+`find_room_object $45BA`, despite its name, looks for `$A0 + slot` in the
+object-location table `$82E3`: it returns the **first object, in instance
+order, that the acting character holds**, or `$FF`. FIGHT FIRE then needs
+that index in 8-10 (`$5890 CMP #$08 / BCC`, `$5894 CMP #$0B / BCS`). So an
+extinguisher lying in the room never counts; a held one behind a
+lower-numbered held item (a prod, an incinerator, a tracker) is not found;
+and the fourth extinguisher, instance 11, can never put a fire out. The
+remake accepted any extinguisher held or on the floor.
+
+**Action:** `_fight_fire` takes the first held instance and gates it on
+`FIGHT_FIRE_FIRST_INSTANCE`..`FIGHT_FIRE_LAST_INSTANCE`; the tests now hand
+the extinguisher to the character. Re-run: 0 of 600 differ. Not changed: the
+empty-extinguisher message (`$589E`, printed from `$4B5A` to `$0798`) is
+still not shown.

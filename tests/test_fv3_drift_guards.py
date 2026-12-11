@@ -343,8 +343,14 @@ def _fire_sim():
     crew = next(c for c in sim.state.crew.values() if c.alive)
     room = crew.room_id
     assert room is not None
+    # DISC-360: FIGHT FIRE reads the character's first HELD object.
+    for it in sim.state.items.values():
+        if it.holder == crew.id:
+            it.holder, it.room_id = None, room
+    crew.carried[:] = []
     ext = next(i for i in sim.state.items.values() if i.type_id == "fire_extng")
-    ext.room_id, ext.holder = room, None
+    ext.room_id, ext.holder = None, crew.id
+    crew.carried.append(ext.id)
     sim.state.room_alarm[room] = 1
     sim.state.room_damage[room] = 7
     return sim, crew, room, ext
@@ -397,10 +403,33 @@ def test_fight_fire_needs_an_extinguisher_within_reach() -> None:
     from alien_remake.core.special_options import SpecialOption, SpecialOptionType
 
     sim, crew, room, ext = _fire_sim()
-    ext.room_id, ext.holder = None, "nobody"          # out of reach
+    ext.room_id, ext.holder = room, None              # on the floor: not held
+    crew.carried[:] = []
     assert not sim.apply_special_option(
         SpecialOption(SpecialOptionType.FIGHT_FIRE, crew_id=crew.id)
     )
+    assert sim.state.room_alarm.get(room) == 1
+
+
+def test_fight_fire_reads_only_the_first_held_object() -> None:
+    """**[C $45BA/$5890] DISC-360.** The fourth extinguisher (instance 11)
+    is outside the 8-10 gate, and a held extinguisher behind a
+    lower-numbered held item is never found."""
+    from alien_remake.core.special_options import SpecialOption, SpecialOptionType
+
+    sim, crew, room, ext = _fire_sim()
+    items = list(sim.state.items.values())
+    ext.holder = None
+    fourth = items[11]
+    assert fourth.type_id == "fire_extng"
+    fourth.holder, fourth.room_id = crew.id, None
+    assert not sim.apply_special_option(
+        SpecialOption(SpecialOptionType.FIGHT_FIRE, crew_id=crew.id))
+    fourth.holder = None
+    ext.holder = crew.id
+    items[0].holder, items[0].room_id = crew.id, None   # an electric prod first
+    assert not sim.apply_special_option(
+        SpecialOption(SpecialOptionType.FIGHT_FIRE, crew_id=crew.id))
     assert sim.state.room_alarm.get(room) == 1
 
 

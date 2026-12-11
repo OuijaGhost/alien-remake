@@ -234,18 +234,19 @@ class SpecialsMixin(SimulationState):
         room_id = crew.room_id
         if room_id is None:
             return False
-        # `find_room_object` looks in the acting character's ROOM, so a
-        # extinguisher lying on the floor counts, not just a carried one.
-        item = next(
-            (
-                i for i in self.state.items.values()
-                if i.type_id == "fire_extng"
-                and (i.room_id == room_id or i.holder == crew_id)
-            ),
-            None,
-        )
-        if item is None:
-            return False
+        # **[C $45BA] DISC-360.** `find_room_object` (despite the name) looks
+        # for `$A0 + slot` in `$82E3`: the FIRST object, in instance order,
+        # that the character HOLDS. Floor items never count, and the gate
+        # `$5890-$5896` then needs that first object to be instance 8, 9 or
+        # 10 - so the fourth extinguisher (instance 11) cannot fight fire,
+        # and an extinguisher held behind a lower-numbered item is not found.
+        held = [(k, i) for k, i in enumerate(self.state.items.values())
+                if i.holder == crew_id]
+        if not held:
+            return False                                   # Y = $FF
+        index, item = held[0]
+        if not constants.FIGHT_FIRE_FIRST_INSTANCE <= index <= constants.FIGHT_FIRE_LAST_INSTANCE:
+            return False                                   # $5892/$5896 RTS
         if item.uses_left is not None and item.uses_left <= 0:
             return False          # "…EXTINGUISHER IS EMPTY" — no effect
         if item.uses_left is not None:

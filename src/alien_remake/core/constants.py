@@ -775,6 +775,11 @@ ROOM_MALFUNCTION_TYPE: dict[int, int] = {
 #: own bytes; all three were previously never displayed at all.
 NOTICE_MOTHER_REFUSES = "MOTHER refuses launch"   # $5B80, 21
 NOTICE_GO_GET_JONES = "Go get Jones"              # $5C33, 12
+#: **[C $5890-$5896] DISC-360** - FIGHT FIRE needs the acting character's
+#: first held object to be instance 8, 9 or 10 (`CMP #$08 / BCC`,
+#: `CMP #$0B / BCS`).
+FIGHT_FIRE_FIRST_INSTANCE = 8
+FIGHT_FIRE_LAST_INSTANCE = 10
 NOTICE_FIRE_OUT = "Fire Out"                      # $5950, 10 (2 trailing pads)
 #: **[C $4940/$4BE0, full disassembly §8.8] resolve_attack's own banner.**
 #: Printed for every attack that reaches the Alien, before the per-item

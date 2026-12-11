@@ -115,8 +115,11 @@ def test_fight_fire_clears_the_fire_flag_too() -> None:
     crew = next(c for c in sim.state.crew.values() if c.alive)
     room = _room(19)
     crew.room_id = room
+    for it in sim.state.items.values():              # DISC-360: first held
+        if it.holder == crew.id:
+            it.holder, it.room_id = None, room
     ext = next(i for i in sim.state.items.values() if i.type_id == "fire_extng")
-    ext.room_id, ext.holder = room, None
+    ext.room_id, ext.holder = None, crew.id
     add_room_damage(sim.state, room, 5)
     assert sim.state.room_fire[room] == constants.ROOM_FIRE_FLAG
     assert sim.apply_special_option(
