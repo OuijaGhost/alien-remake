@@ -2293,3 +2293,40 @@ def test_a_vented_alien_comes_back_on_its_target() -> None:
     advance_alien(ship, state, alien, random.Random(0))
     assert alien.room_id == "corridor_1" and alien.space_return is None
     assert alien.alive and alien.timer > 0
+
+
+
+def test_an_alien_victims_items_fall_where_they_die_unless_carried_off() -> None:
+    """**[C $42A6 relocate_object] DISC-362.** After the stow test the
+    victim's items move to its location: the room, if the body stays; `$BB`
+    (nowhere) if the Alien carried it off."""
+    from alien_remake.core.alien import alien_encounter
+    from alien_remake.core.items import ItemInstance
+
+    class Rolls:
+        def __init__(self, *r: int) -> None:
+            self.r = list(r)
+
+        def randrange(self, n: int) -> int:
+            return self.r.pop(0)
+
+    def kill(n_crew: int) -> tuple[GameState, ItemInstance]:
+        crew = {
+            cid: CrewMember(cid, cid.title(), Role.WARRANT_OFFICER, "corridor_1")
+            for cid in ("ripley", "parker")[:n_crew]
+        }
+        victim = crew["ripley"]
+        victim.health = constants.CREW_INCAPACITATED_BELOW
+        prod = ItemInstance("prod", "elctrc_prd", None, "ripley")
+        victim.carried.append("prod")
+        state = GameState(crew=crew, items={"prod": prod})
+        alien = Alien(room_id="corridor_1", met_crew=True)
+        rolls = (15,) if n_crew == 1 else (15, 0)
+        alien_encounter(state, alien, Rolls(*rolls))    # type: ignore[arg-type]
+        assert not victim.alive and not victim.carried
+        return state, prod
+
+    _, prod = kill(2)                       # body stays: the prod is on the floor
+    assert prod.holder is None and prod.room_id == "corridor_1"
+    _, prod = kill(1)                       # body carried off: the prod with it
+    assert prod.holder is None and prod.room_id is None

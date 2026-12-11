@@ -323,6 +323,8 @@ _ROOM_MARKER_Y: tuple[int, ...] = (24, 96, -4, 16, 72, 102, 60, 56, 64, 56, 24, 
 #: `copy10_ptr` puts a 10-column *name* at column 0 of rows 19 and 21; the
 #: template's two halves both start at **column 10**.
 _ROOM_ROW, _CREW_ROW, _ALSO_ROW = 19, 21, 22
+#: `$0777 - $0770`: where `$59D4`'s text lands after the name (DISC-362).
+_CORPSE_TEXT_COL = 7
 _NAME_W = 10
 _TEMPLATE_COL = 10
 #: Fields inside the crew row, in *screen* columns (template index - 12 + 10).
@@ -397,6 +399,7 @@ def bottom_panel_rows(
     status: str,
     morale: str,
     also_here: Sequence[str] = (),
+    body_name: str | None = None,
 ) -> list[str]:
     """Rows 18-24 of the play screen, laid out at the ROM's own columns.
 
@@ -435,6 +438,13 @@ def bottom_panel_rows(
         put(_ALSO_ROW, 0, "also here:")                       # $7EDB
         for name, col in zip(also_here, _ALSO_NAME_COLS):
             put(_ALSO_ROW, col, name[:_NAME_W])
+    if body_name is not None:
+        # **[C $595A] DISC-362** - drawn after the status line, over row 22:
+        # the 10-cell name at `$0770`, then `$59D4` "'s body is here " at
+        # `$0777`, so a name is cut to 7 and a short one keeps its pad.
+        rows[_ALSO_ROW - _GREY_BAR_ROW] = [" "] * _C64_COLS
+        put(_ALSO_ROW, 0, f"{body_name:<{_NAME_W}}"[:_NAME_W])
+        put(_ALSO_ROW, _CORPSE_TEXT_COL, "'s body is here ")
 
     return ["".join(r) for r in rows]
 
@@ -1054,8 +1064,12 @@ class PlayMixin(RendererState):
         morale = (
             self._sim.morale_for(crew) if self._sim is not None else crew.morale
         )
+        body = (self._sim.corpse_notice(crew_id)
+                if self._sim is not None else None)
+        body_crew = state.crew.get(body) if body is not None else None
         rows = bottom_panel_rows(
-            room_name, damage, crew.name, crew.status, morale, here
+            room_name, damage, crew.name, crew.status, morale, here,
+            body_name=body_crew.name if body_crew is not None else None,
         )
         for row, band_ix in ((_ROOM_ROW, 1), (_CREW_ROW, 2), (_ALSO_ROW, 2)):
             _, _, paper = _BOTTOM_BANDS[band_ix]

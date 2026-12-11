@@ -385,6 +385,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-359](#disc-359-the-heartbeat-and-tracker-pings-beat-every-divider-1-jiffies-in-play) | 2026-12-10 | the heartbeat and tracker pings beat every divider + 1 jiffies, in play |
 | [DISC-360](#disc-360-fight-fire-reads-the-character-s-first-held-object-and-only-extinguishers-8-10-work) | 2026-12-10 | FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work |
 | [DISC-361](#disc-361-the-room-damage-read-out-is-8eef-s-two-characters-hypersleep-verified) | 2026-12-10 | the room-damage read-out is `$8EEF`'s two characters; hypersleep verified |
+| [DISC-362](#disc-362-bodies-the-duct-discovery-notice-and-a-victim-s-items-fall-where-they-die) | 2026-12-10 | bodies: the duct discovery notice, and a victim's items fall where they die |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17359,3 +17360,41 @@ selection). The dispatcher's composure-0 / health-below-2 gates (`$5842`,
 **Command monitor.** `command_monitor.damage_report`, `structural_warnings`
 and `crew_status` (GAME_SPEC shapes) are never drawn; only `items_in_room` and
 `crew_with_alien` feed the menu. Nothing to compare.
+
+## DISC-362 - bodies: the duct discovery notice, and a victim's items fall where they die
+
+**Found:** 2026-12-10, box E9 (critic item 9), by reading `$7337-$735B`,
+`$595A`, `$724F`, `$42A6-$42F9`, `$4B6F`, `$4730`, `$8749-$8781`; the notice's
+glyphs checked against the game's own charset at `$2000` in the oracle (`$C9`
+is an apostrophe) and its names against `$A65E` (ten cells, space-padded).
+
+**The body notice.** A step along the ducts, or into them from a room, scans
+slots 1-7 in the destination cell (`$7337`): someone up refuses the step
+(`$728F`); someone down sets `$6509` to their slot (`$7352`), the last one
+found winning. When the panel is next drawn, `draw_corpse_notice $595A`
+caches that body against the selected character (`$64DA`/`$64DB`), clears
+`$6509`, and writes the 10-cell name at `$0770` with `$59D4` "'s body is
+here " at `$0777` (row 22, over the "also here" line): "Kane   's body is
+here". It is redrawn whenever that same character is selected, until they
+next act (`$724F CPY $64DA` clears it). The remake had only an unused
+`FEAR_BUMP_CORPSE`. **Action:** `GameState.corpse_found/corpse_viewer/
+corpse_body`, set by the duct step and the duct entry, consumed by
+`Simulation.corpse_notice`, drawn by `bottom_panel_rows(body_name=)`.
+
+**A victim's items.** After the stow test, `alien_death_effects` always runs
+`relocate_object $42AC`: everything the victim held (`$80+X`, `$A0+X` in
+`$82E3`) moves to the victim's `$7935,X`, +`$40` in a duct. A body the Alien
+has just stowed is at `$BB` (`stow_char $599E`), and `restore_stowed_char`
+moves only the body, so its items are gone for good. The remake left the
+items held by the corpse. **Action:** `alien_encounter` drops them into the
+room, or nowhere if the body was carried off or lay in a duct (the remake has
+no duct-cell item location). `relocate_object_b $4B6F` (destroy) was already
+modelled for the harpoon backblast (DISC-346).
+
+**Not done: `find_witness $4730`.** When a REMVGRILLE finishes
+(`sub_char_special $8757`: clears `$8676`, `INC $651B`) in a room other than
+the selected character's (`$876B CPY $64F7`), the first slot in that room on
+the other side of the grille (`$6501` differs) gets "<room> Grille bursts
+open" on row 23 (`$0798` / `$07A2`, text `$8BD4`). The trigger, text and place
+are traced; how long row 23 keeps it is not, so it is filed as PV-45 rather
+than given a guessed duration.

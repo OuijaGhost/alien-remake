@@ -187,13 +187,16 @@ class OrderMixin(SimulationState):
             if took is not None:
                 return took
             if duct_step is not None:
-                if any(                                             # $7337-$735B
-                    c is not crew and c.in_duct and c.room_id == next_room
-                    and c.health >= constants.CREW_INCAPACITATED_BELOW
-                    for c in self.state.crew.values()
-                ):
-                    crew.step_timer = constants.REFUSED_MOVE_TICKS
-                    return OrderOutcome.IN_TRANSIT
+                # $7337-$735B, in slot order: someone up in that duct cell
+                # refuses the step; someone down in it is a body found
+                # (`$7352 STY $6509`, DISC-362) - the last one found wins.
+                for c in self.state.crew.values():
+                    if c is crew or not c.in_duct or c.room_id != next_room:
+                        continue
+                    if c.health >= constants.CREW_INCAPACITATED_BELOW:
+                        crew.step_timer = constants.REFUSED_MOVE_TICKS
+                        return OrderOutcome.IN_TRANSIT
+                    self.state.corpse_found = c.id
             elif self._surfaced_slots_in(next_room) >= constants.DISPATCH_ROOM_FULL:
                 crew.step_timer = constants.REFUSED_MOVE_TICKS      # $728B/$728F
                 return OrderOutcome.IN_TRANSIT
@@ -935,11 +938,17 @@ class OrderMixin(SimulationState):
         # there (`$7337-$735B`), or when the effective composure is below 2
         # (`$7366 LDA $6571,Y / CMP #$02 / BCS`). The entry costs 1 only when
         # the effective composure is >= 2 and the base is not 0 (`$737E-$738D`).
-        blocked = any(
-            c is not crew and c.in_duct and c.room_id == crew.room_id
-            and c.health >= constants.CREW_INCAPACITATED_BELOW
-            for c in self.state.crew.values()
-        )
+        # The same `$7337-$735B` slot scan as a duct step: a body lying in
+        # that cell is found (`$7352 STY $6509`, DISC-362) until someone up
+        # turns up later in slot order and refuses the entry.
+        blocked = False
+        for c in self.state.crew.values():
+            if c is crew or not c.in_duct or c.room_id != crew.room_id:
+                continue
+            if c.health >= constants.CREW_INCAPACITATED_BELOW:
+                blocked = True
+                break
+            self.state.corpse_found = c.id
         effective = self.effective_composure(crew)
         if blocked or effective < constants.DUCT_ENTRY_COMPOSURE_GATE:
             crew.step_timer = constants.REFUSED_MOVE_TICKS

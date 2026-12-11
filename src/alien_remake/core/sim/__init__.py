@@ -329,6 +329,24 @@ class Simulation(OrderMixin, SpecialsMixin):
 
 
 
+    def corpse_notice(self, selected: str | None) -> str | None:
+        """`draw_corpse_notice $595A` - whose body the panel reports, if any.
+
+        **DISC-362.** Called as the panel is drawn for `selected` (`$64FB`).
+        A fresh discovery (`$6509`) is cached against the selected character
+        (`$596D-$5973`) and cleared (`$599A`); otherwise the cached body is
+        shown again only while that same character is selected (`$595F`).
+        Returns the body's crew id.
+        """
+        st = self.state
+        if st.corpse_found is not None:
+            st.corpse_body, st.corpse_viewer = st.corpse_found, selected
+            st.corpse_found = None
+            return st.corpse_body
+        if st.corpse_body is not None and selected == st.corpse_viewer:
+            return st.corpse_body
+        return None
+
     def morale_for(self, crew: CrewMember) -> str:
         """Mother's state-of-mind word — **[C $7DCB] PV-07 / D-163.**
 
@@ -1116,6 +1134,9 @@ class Simulation(OrderMixin, SpecialsMixin):
         if self.state.phase is GamePhase.RUNNING:
             for crew in self.state.crew.values():
                 if crew.id in self._due and crew.alive:
+                    # `$724F CPY $64DA`: the viewer acting clears the notice.
+                    if crew.id == self.state.corpse_viewer:
+                        self.state.corpse_viewer = self.state.corpse_body = None
                     self.char_turn_started(crew.id)
 
         # 3.6) Panic-wander (FV-2.11 / D-043, `char_wander $5203`): crew sharing

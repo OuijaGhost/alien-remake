@@ -1028,11 +1028,24 @@ def alien_encounter(state: GameState, alien: Alien, rng: random.Random) -> bool:
         #
         # With two or three candidates the body stays in the room and the
         # latch stays set; the next `reset_attack_state` recomputes it.
+        dropped_in = victim.room_id if not victim.in_duct else None
         if n_candidates == 1:
             alien.met_crew = False
             if state.stowed_crew_id is None:
                 state.stowed_crew_id = victim.id
                 victim.room_id = None
+                dropped_in = None
+        # **[C $42A6 relocate_object] DISC-362.** Always, after the stow
+        # test: whatever the victim held (`$80+X`/`$A0+X` in `$82E3`) moves to
+        # the victim's `$7935,X` (+`$40` in a duct). A stowed body's location
+        # is already `$BB` (`stow_char $599E`), and `restore_stowed_char`
+        # moves only the body, so those items are gone for good; items left
+        # in a duct cell have no place in the remake either.
+        for iid in victim.carried:
+            item = state.items.get(iid)
+            if item is not None:
+                item.holder, item.room_id = None, dropped_in
+        victim.carried.clear()
     return True
 
 

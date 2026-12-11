@@ -1141,3 +1141,39 @@ def _eff(sim: Simulation, crew: CrewMember) -> int:
     cached by `init_char_turn`, not summed live)."""
     sim.char_turn_started(crew.id)
     return sim.effective_composure(crew)
+
+
+
+def test_stepping_onto_a_body_in_the_ducts_raises_the_notice() -> None:
+    """**[C $7337-$7352, $595A, $724F] DISC-362.** A duct step into a cell
+    where an incapacitated crew member lies sets `$6509`; the panel caches it
+    for the selected character and shows it again only for them, until they
+    next act."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "mess"
+    for c in sim.state.crew.values():
+        c.room_id, c.in_duct = "computer", False
+    ripley, kane = sim.state.crew["ripley"], sim.state.crew["kane"]
+    here = "airlock_1"
+    there = next(r for r in sim.ship.duct_exits(here).values() if r != here)
+    ripley.room_id, ripley.in_duct, ripley.fear, ripley.step_timer = here, True, 8, 0
+    kane.room_id, kane.in_duct, kane.health = there, True, 1
+    sim.char_turn_started(ripley.id)
+    sim._apply_order(Order(ripley.id, OrderType.MOVE_TO, target=there))
+    assert ripley.room_id == there
+    assert sim.state.corpse_found == kane.id
+
+    assert sim.corpse_notice("dallas") == kane.id        # cached for Dallas
+    assert sim.state.corpse_found is None
+    assert sim.corpse_notice("ash") is None              # not for anyone else
+    assert sim.corpse_notice("dallas") == kane.id        # and again for him
+
+    from alien_remake.render.play import bottom_panel_rows
+    rows = bottom_panel_rows("Duct", 0, "Dallas", "O.K.", "confident", [],
+                             body_name="Kane")
+    assert rows[22 - 18].startswith("Kane   's body is here ")

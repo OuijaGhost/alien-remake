@@ -131,6 +131,15 @@ class GameState:
     #: does `INC $64CE / BNE rts`: the fire burns on the pass it wraps to 0.
     #: New-game init zeroes it (`$65A9`), so the first burn is pass 256.
     fire_counter: int = 0
+    #: **[C $7352/$595A] DISC-362 - the body-discovery notice.**
+    #: `corpse_found` is `$6509`: set when a character steps along the ducts
+    #: into a cell where an incapacitated crew member lies. The panel's
+    #: `draw_corpse_notice` consumes it into `corpse_viewer`/`corpse_body`
+    #: (`$64DA`/`$64DB`) for whoever is selected, and redraws it whenever
+    #: that viewer is selected again, until the viewer next acts (`$724F`).
+    corpse_found: str | None = None
+    corpse_viewer: str | None = None
+    corpse_body: str | None = None
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the
