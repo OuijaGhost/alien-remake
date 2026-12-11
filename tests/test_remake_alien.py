@@ -13,6 +13,8 @@ pins the roll).
 
 from __future__ import annotations
 
+import dataclasses
+
 import random
 
 import pytest
@@ -1558,6 +1560,7 @@ def test_jones_will_not_walk_into_the_aliens_room() -> None:
         state=GameState(crew={}, jones_room_id=start_room, alien=Alien(room_id="narcissus")),
         ship=ship, rng=random.Random(0),
     )
+    probe._jones_timer = constants.JONES_MOVE_TICKS    # past the opening 100
     for _ in range(constants.JONES_MOVE_TICKS):
         probe._advance_jones()          # seeds the first candidate
     candidate = probe._jones_next
@@ -1567,6 +1570,7 @@ def test_jones_will_not_walk_into_the_aliens_room() -> None:
         state=GameState(crew={}, jones_room_id=start_room, alien=Alien(room_id=candidate)),
         ship=ship, rng=random.Random(0),
     )
+    blocked._jones_timer = constants.JONES_MOVE_TICKS
     for _ in range(constants.JONES_MOVE_TICKS * 6):
         blocked._advance_jones()
     assert blocked.state.jones_room_id == start_room, (
@@ -2208,7 +2212,7 @@ def test_a_random_start_does_not_change_how_the_alien_moves() -> None:
     assert fixed.state.alien is not None and house.state.alien is not None
     # Same starting room => identical behaviour thereafter is the invariant we
     # care about; force it and compare a run.
-    house.state.alien.room_id = fixed.state.alien.room_id
+    house.state.alien = dataclasses.replace(fixed.state.alien)   # the whole start
     house.rng = random.Random(99)
     fixed.rng = random.Random(99)
     for _ in range(300):

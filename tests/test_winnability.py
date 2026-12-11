@@ -500,12 +500,14 @@ def test_updated_is_still_winnable_with_the_breach_gates_on() -> None:
     # instead of obeying) the re-sweep finds 3 of 16 won with the gates on
     # (seeds 0, 13, 14).
     # DISC-344: after ATTACK took its real countdown the re-sweep finds 1 of
-    # 16 won with the gates on (seed 14).
+    # 16 won with the gates on (seed 14). DISC-363 (the Alien's real opening,
+    # in the ducting with a rolled first room): 0 of seeds 0-15, 1 of 0-31
+    # (seed 16). The win rate is box Z3, the owner's call.
     outcome, damage, ticks = winnability_sweep.play(
-        14, cap=6000, weapon_breach_gates=True,
+        16, cap=6000, weapon_breach_gates=True,
     )
     assert outcome == "won", (
-        f"seed 14 is a known-winnable UPDATED game (alien damage "
+        f"seed 16 is a known-winnable UPDATED game (alien damage "
         f"{damage}/{K.UPDATED_ALIEN_DAMAGE_TO_KILL}, phase after {ticks} "
         "ticks) - if this regresses, the retuned gate or "
         "UPDATED_ALIEN_DAMAGE_TO_KILL has moved without re-sweeping"

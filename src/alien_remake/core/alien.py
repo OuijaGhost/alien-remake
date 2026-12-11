@@ -489,7 +489,18 @@ def spawn_alien(
         if choices:
             return Alien(room_id=choices[rng.randrange(len(choices))])
     if "airlock_1" in ship.rooms:
-        return Alien(room_id="airlock_1")
+        # **[C $5049-$505F] DISC-363.** In the ducting at AIRLOCK 1, ten passes
+        # from its first move, which is to emerge into a room rolled from
+        # `$50DC` (the ROM's first `rng` call of the game).
+        from .gamedata_snapshot import ROOM_SLUGS
+
+        dest = None
+        if rng is not None:
+            index = constants.ALIEN_OPENING_DESTS[rng.randrange(16)]
+            dest = ROOM_SLUGS[index] if ROOM_SLUGS[index] in ship.rooms else None
+        return Alien(room_id="airlock_1", in_duct=True,
+                     timer=constants.ALIEN_OPENING_TICKS,
+                     dest_id=dest, dest_in_duct=False)
     decks = ship.decks()
     if not decks:
         return Alien(room_id=None)
@@ -856,6 +867,7 @@ def advance_alien(
     # The duct state this move lands in (`$64E6` bit 7); a held position
     # (no target) keeps the current one.
     lands_in_duct = alien.dest_in_duct if alien.dest_id is not None else alien.in_duct
+    came_from = alien.room_id
     if alien.dest_id is not None:
         alien.room_id = alien.dest_id
     alien.dest_id = None
@@ -878,8 +890,13 @@ def advance_alien(
     if lands_in_duct != alien.in_duct:
         if _burst_grille(ship, alien, alien.room_id):
             # `$8B94 RTS` with `$64E6` untouched: crossing retried in 40.
+            # `$7935` is only written once the crossing succeeds (`$8B95`
+            # on), so the Alien stays where it was: measured on the opening,
+            # where it waits in AIRLOCK 1's ducting while the grille of the
+            # room it is heading for is burst (DISC-363).
             alien.dest_id = alien.room_id
             alien.dest_in_duct = lands_in_duct
+            alien.room_id = came_from
             return
         alien.in_duct = lands_in_duct
     # **[C $89A9-$89B1, $8EBD-$8ED0] DISC-336 - `alien_ai_dispatch` corrodes

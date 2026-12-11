@@ -386,6 +386,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-360](#disc-360-fight-fire-reads-the-character-s-first-held-object-and-only-extinguishers-8-10-work) | 2026-12-10 | FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work |
 | [DISC-361](#disc-361-the-room-damage-read-out-is-8eef-s-two-characters-hypersleep-verified) | 2026-12-10 | the room-damage read-out is `$8EEF`'s two characters; hypersleep verified |
 | [DISC-362](#disc-362-bodies-the-duct-discovery-notice-and-a-victim-s-items-fall-where-they-die) | 2026-12-10 | bodies: the duct discovery notice, and a victim's items fall where they die |
+| [DISC-363](#disc-363-a-new-game-the-alien-starts-in-the-ducting-with-a-rolled-first-room-and-jones-in-cargopod-2) | 2026-12-10 | a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2 |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17398,3 +17399,44 @@ the other side of the grille (`$6501` differs) gets "<room> Grille bursts
 open" on row 23 (`$0798` / `$07A2`, text `$8BD4`). The trigger, text and place
 are traced; how long row 23 keeps it is not, so it is filed as PV-45 rather
 than given a guessed duration.
+
+## DISC-363 - a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2
+
+**Found:** 2026-12-10, box N3 (completeness critic item 1).
+`Archive/oracle-probes/N3/newgame.py` runs the front end's own chain in the
+oracle: F1 (`$5F3C`) = `$6598` (mislabelled `sub_beep`: it copies the
+template `$6583` to `$656E`, wipes `$64A0-$656D`, restores the charges, item
+rooms, specials and grilles), `$4303` = 1, `start_game $7013`; F3 (`$5F4B`)
+adds `sub_604f` and `$4303` = 2 (the instructions prompt `$441F` answered N).
+`delay_long`/`delay`/`prompt_and_wait` are short-cut and the run stops at the
+first `main_loop`. The wipe erases the RNG cells, so the 16 runs per mode vary
+the jiffy `$A2` (when the key was pressed). `compare.py` reads the same cells
+off the remake's fresh `Simulation` (200 seeds a mode).
+
+**Matched already:** all 20 item locations and their charges, the 34 grilles
+(room 13 has none: byte 0 in the ROM, no grille object in the remake), the
+specials table, damage and alarms clear, every crew slot's room, duct flag,
+health and composure, and the supports of the rolls: victim {1, 2, 5},
+android {1, 2, 4, 6} (SHORT: victim 2, android 4).
+
+**Two differences, fixed:**
+* **The Alien** (`sub_5049 $5049-$505F`, both modes): in the ducting
+  (`$6501` = 1) at AIRLOCK 1, `$64EE` = 10, and a first destination rolled
+  from the 16-entry `$50DC` table (18 19 20 30 14 3 4 5 9 10 11 12 22 24 20
+  25). Measured over the first 60 passes (`alien_first_passes.py`): at pass 10
+  it bursts that room's grille if one is in place and waits 40 *still at
+  AIRLOCK 1* (`$7935` is written only once the crossing succeeds, `$8B95`),
+  then emerges into the room. The remake started it on the surface with
+  nothing rolled; and on any burst it moved the Alien to the target before
+  waiting. **Action:** `spawn_alien` (ORIGINAL start) builds that state from
+  `ALIEN_OPENING_DESTS`/`ALIEN_OPENING_TICKS`; the burst path keeps the
+  Alien where it came from.
+* **Jones** (`$657D`/`$657F` from the template): room 4, CARGOPOD 2, first
+  move on pass 100. The remake used the deck's first room (LIVING QUARTERS)
+  and 40. **Action:** `JONES_START_ROOM_INDEX`, `JONES_START_TICKS`.
+
+Re-run: every fixed cell and every roll support matches in both modes. Side
+effects: tests that seat the default Alien in a room now say `in_duct =
+False`; the UPDATED winnability pin moved to seed 16 (0 of 0-15, 1 of 0-31 win
+with the gates on; box Z3), and the turn-based UPDATED sweep now passes its
+non-strict xfail.

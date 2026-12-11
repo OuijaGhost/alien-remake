@@ -1269,6 +1269,18 @@ JONES_CATCHERS: frozenset[str] = frozenset({"net", "cat_box"})
 #: replaces the old `[?]` `JONES_WALK_TICKS`, whose byte D-122 showed lands on
 #: `var_frame_divider` and was never a cat timer at all.
 JONES_MOVE_TICKS = 0x28
+#: **[C $6598 copying $6583 -> $656E] DISC-363 - where Jones starts.** The
+#: new-game template puts `$657D` (his room) at 4, CARGOPOD 2, and `$657F`
+#: (his countdown) at 100, so his first move is on pass 100, not 40.
+JONES_START_ROOM_INDEX = 4
+JONES_START_TICKS = 100
+#: **[C $5049-$505F] DISC-363 - the Alien's opening.** `sub_5049` puts it in
+#: the ducting (`$6501` = 1) at room 0, AIRLOCK 1, with `$64EE` = 10, and
+#: rolls its first destination from the 16-entry `$50DC` table: a room it
+#: emerges into, bursting the grille first if one is in place.
+ALIEN_OPENING_TICKS = 10
+ALIEN_OPENING_DESTS: tuple[int, ...] = (
+    18, 19, 20, 30, 14, 3, 4, 5, 9, 10, 11, 12, 22, 24, 20, 25)
 
 # --- Airlocks / BLOWLOCK ------------------------------------------------------
 # **[C $5A6A `blowlock_vent`] D-155.** An OPEN airlock vents continuously —

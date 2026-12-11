@@ -31,6 +31,8 @@ A counter the ROM decrements once per main-loop pass. The number means *N passes
 | `ALIEN_SELECTED_MEETING_TICKS` | 20 | 2.5 s | the wait before it attacks the selected character | a counter reload |
 | `ALIEN_VENT_STUN_TICKS` | 120 | 15.2 s | how long a venting stuns it | a counter reload |
 | `JONES_MOVE_TICKS` | 40 | 5.1 s | the cat changing rooms | a counter reload |
+| `JONES_START_TICKS` | 100 | 12.7 s | the cat's first move | the new-game template's `$657F` (DISC-363) |
+| `ALIEN_OPENING_TICKS` | 10 | 1.3 s | the Alien's first move | `$5053 LDA #$0A / STA $64EE` (DISC-363) |
 | `JONES_WALK_TICKS` | 5 | 0.6 s | the cat's walk animation step | presentation, not a rule |
 | `PANIC_WANDER_TICKS` | 40 | 5.1 s | a panicking crew member wandering | a counter reload |
 | `FIRE_SPREAD_EVERY_TICKS` | 256 | 32.5 s | how often an unfought fire eats another point | [C $5684] `INC $64CE / BNE rts` - it fires on the byte wrapping, so 256 passes exactly. A pure loop count, and the one that decides whether a fire is a crisis or a nuisance |

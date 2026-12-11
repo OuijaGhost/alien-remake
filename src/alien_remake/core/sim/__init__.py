@@ -172,15 +172,24 @@ class Simulation(OrderMixin, SpecialsMixin):
         # Place Jones the cat unless the caller already staged it — round-
         # robin like the crew, on the same starting deck (GAME_SPEC §9).
         if self.state.jones_room_id is None and not self.state.jones_caught:
-            rooms = self.ship.rooms_on(self.state.deck)
-            self.state.jones_room_id = rooms[0].id if rooms else None
+            # **[C $6598/$6583] DISC-363** - the new-game template's `$657D`.
+            from ..gamedata_snapshot import ROOM_SLUGS as _SLUGS
+
+            start = _SLUGS[constants.JONES_START_ROOM_INDEX]
+            if start in self.ship.rooms:
+                self.state.jones_room_id = start
+            else:                       # synthetic test maps
+                rooms = self.ship.rooms_on(self.state.deck)
+                self.state.jones_room_id = rooms[0].id if rooms else None
         # Structured PCS orders, queued and consumed on tick boundaries.
         self._orders: deque[Order] = deque()
         #: The orders being resolved this pass (`$650C,Y` for the hunt roll).
         self._orders_in_flight: list[Order] = []
         # Jones's walk countdown (he moves on the shared timer
         # engine — slot 8 of the game's character arrays — not by coin-flip).
-        self._jones_timer = constants.JONES_MOVE_TICKS   # D-153 ($88B6)
+        # D-153 ($88B6) reloads 40; the first count is the template's 100
+        # (`$657F`, DISC-363).
+        self._jones_timer = constants.JONES_START_TICKS
         #: $657E — the destination picked one move AHEAD (D-156).
         self._jones_next: str | None = None
         # **[C $64EE] P5-6 — characters act on TURNS, not on every tick.**

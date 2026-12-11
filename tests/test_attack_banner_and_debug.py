@@ -82,6 +82,7 @@ def test_the_banner_appears_whenever_the_selected_crew_shares_the_aliens_room(
     quiet = pygame.image.tobytes(renderer._surface, "RGB")
     assert renderer._attacking is False, "armed with the Alien nowhere near"
 
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     sim.state.alien.room_id = victim.room_id  # co-located, no attack roll at all
     renderer.draw(flow)
     attacking = pygame.image.tobytes(renderer._surface, "RGB")
@@ -100,6 +101,7 @@ def test_the_banner_names_the_victim(renderer: PygameRenderer) -> None:
     frames = []
     for victim in living[:2]:
         assert victim.room_id is not None
+        sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
         sim.state.alien.room_id = victim.room_id
         renderer._menu.selected_crew = victim.id  # type: ignore[union-attr]
         renderer.draw(flow)
@@ -120,6 +122,7 @@ def test_attacking_clears_when_the_selected_crew_leaves_the_aliens_room(
     )
     assert sim.state.alien is not None and victim.room_id is not None
 
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     sim.state.alien.room_id = victim.room_id
     renderer.draw(flow)
     assert renderer._attacking is True, "setup: co-location should arm it"
@@ -145,6 +148,7 @@ def test_attacking_keeps_going_after_the_encounter_ends_if_still_co_located(
     renderer._menu.selected_crew = victim.id  # type: ignore[union-attr]
     assert sim.state.alien is not None and victim.room_id is not None
 
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     sim.state.alien.room_id = victim.room_id
     sim.state.alien.attack_sequence = True
     renderer.draw(flow)
@@ -175,6 +179,7 @@ def test_attacking_follows_a_switch_to_another_crew_member_in_the_same_room(
     first.room_id = room
     second.room_id = room
     sim.state.alien.room_id = room
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
 
     renderer._menu.selected_crew = first.id  # type: ignore[union-attr]
     renderer.draw(flow)

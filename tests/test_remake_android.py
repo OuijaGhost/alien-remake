@@ -163,6 +163,7 @@ def test_the_revealed_android_flees_a_surfaced_alien_instead_of_attacking() -> N
     sim.state.android_revealed = True
     assert sim.state.alien is not None
     sim.state.alien.room_id = android.room_id
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     sim.state.alien.in_duct = False
     target.fear = 4
     before = target.health
@@ -230,6 +231,7 @@ def _with_alien(seed: int = 3):
     android.alive, android.health, android.in_duct = True, 5, False
     assert sim.state.alien is not None
     sim.state.alien.room_id = android.room_id
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     return sim, android
 
 
