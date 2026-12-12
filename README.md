@@ -567,9 +567,11 @@ one in `glyphs` puts the original back.
 
 ### Your own intro tune
 
-The intro is rendered by emulating the game's SID player into `out/intro.wav`.
-Put your own `intro.wav` in a folder ahead of `out/` on the search path and it
-plays instead — any length, looping the way the original does.
+The intro is rendered by emulating the game's SID player into `out/intro.wav`
+(the short opening plus one full pass of the tune) and `out/intro_loop.wav`
+(one pass, which repeats after it, as the original does). Put your own
+`intro.wav` in a folder ahead of `out/` on the search path and it plays
+instead — any length, looping whole.
 
 ### Your own sounds
 
@@ -777,9 +779,18 @@ one that fails:
 
 Every mechanic traces to a decoded routine, cited in the source by address:
 `[C $87A1]` is a real instruction in the original, not a guess. What couldn't
-be pinned down is marked `[?]` rather than invented — 40 such values remain —
-and guesses that turned out wrong were deleted, with tests that fail if a
-corrected claim creeps back into the prose.
+be pinned down is marked `[?]` rather than invented — six questions remain
+open, each filed in the provenance ledger — and guesses that turned out wrong
+were deleted, with tests that fail if a corrected claim creeps back into the
+prose.
+
+The rules were then checked against the original itself, running in an
+in-process C64 emulator: the game's own routines are called on the same state
+as the remake's ports and the results compared case by case (the ending
+rating over 4,000 endings, catching Jones over every slot and roll, FIGHT FIRE,
+the Alien's idle wandering over thousands of passes). Those comparisons run as
+tests (`tests/test_oracle_compare.py`) wherever a snapshot and the C64 ROMs
+are present; nothing derived from the disk or the ROMs is in this repository.
 
 | | |
 |---|---|

@@ -186,7 +186,11 @@ TRACKER_CONTROL_OFF = 0x10
 #: down and re-gates voice 3 on each wrap — so the ping repeats every 18
 #: jiffies. Unlike the one-shots this is a *pulse train*, not an event sound.
 TRACKER_DIVIDER = 0x12
-TRACKER_PERIOD_S = TRACKER_DIVIDER / IRQ_HZ
+#: **[C $4DD7 + oracle] DISC-359.** `DEC $64B8 / BPL` reloads on the wrap
+#: below zero, so a ping is every divider + 1 = 19 jiffies, at the in-play
+#: jiffy rate (DISC-355), not 18 / 60.
+PLAY_IRQ_HZ = 58.85      # = core.constants.PLAY_JIFFY_HZ (DISC-355)
+TRACKER_PERIOD_S = (TRACKER_DIVIDER + 1) / PLAY_IRQ_HZ
 #: Voice 3's registers, as offsets: control, and where the IRQ writes.
 TRACKER_VOICE = 2
 
@@ -314,7 +318,7 @@ def render_pulse(
     divider: int,
     periods: int = 4,
     sample_rate: int = 44_100,
-    irq_hz: float = IRQ_HZ,
+    irq_hz: float = PLAY_IRQ_HZ,
 ) -> bytes:
     """Render one of the two IRQ-pulsed voices (heartbeat / tracker alarm).
 
@@ -327,13 +331,16 @@ def render_pulse(
         LDA $64B5 / STA $D404      ; gate ON with the stored waveform
 
     so the clip is a **pulse train** whose rate is the divider. One period per
-    beat, so ``periods`` whole beats loop seamlessly.
+    beat, so ``periods`` whole beats loop seamlessly. **DISC-359:** the
+    reload comes on the wrap *below* zero, so a beat is ``divider + 1``
+    jiffies (measured: 41.0 for 40), and both voices run in play, at
+    `PLAY_IRQ_HZ`.
     """
     synth = _fresh(sample_rate)
     _apply(synth, setup, sample_rate)
     del synth.pcm[:]
     control = 0x04 + voice * 7
-    per_beat = max(1, round(divider * sample_rate / irq_hz))
+    per_beat = max(1, round((divider + 1) * sample_rate / irq_hz))
     for _ in range(periods):
         synth.write(control, TRACKER_CONTROL_OFF)   # `LDA #$10` — gate off
         synth.render(1)

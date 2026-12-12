@@ -18,6 +18,8 @@ like any other.
 
 from __future__ import annotations
 
+import math
+
 from alien_remake.core import constants  # noqa: E402
 from alien_remake.core.flow import GameFlow, InputEvent, Screen  # noqa: E402
 from alien_remake.core.options import PROFILES  # noqa: E402
@@ -164,7 +166,8 @@ def test_the_skip_asks_the_same_question_the_mouse_does() -> None:
 def test_the_reveal_point_is_derived_from_the_letter_gap() -> None:
     """Written as `4 * TITLE_LETTER_TICKS`, not as 100, so correcting the gap
     corrects the skip with it."""
-    assert constants.TITLE_REVEALED_TICKS == 4 * constants.TITLE_LETTER_TICKS
+    assert constants.TITLE_REVEALED_TICKS == math.ceil(
+        5 * constants.TITLE_DELAY_LONG_TICKS)
     flow = _title()
     flow._screen_ticks = constants.TITLE_REVEALED_TICKS
     assert flow.title_letters_shown == 5

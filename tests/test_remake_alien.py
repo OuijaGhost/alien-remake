@@ -13,6 +13,8 @@ pins the roll).
 
 from __future__ import annotations
 
+import dataclasses
+
 import random
 
 import pytest
@@ -354,26 +356,23 @@ def test_alien_slips_through_an_already_open_grille() -> None:
 
 
 def test_wounded_alien_hunts_on_the_shorter_pursuit_timer() -> None:
-    # Full disassembly §8.10 / D-012: a wounded Alien's aggression rises and it
-    # acts on the shorter pursuit timer — an undamaged one never does.
+    # **DISC-335.** The hunt latch `$64B4` is set only by the hunt roll after a
+    # crew hit (`$4CB8`), not rolled by the chooser; the chooser only reads it.
     ship = _compass_ship()
     state = GameState(crew={})
-    calm = Alien(room_id="A", damage=0)
+    calm = Alien(room_id="A", damage=40)                     # wounded, not latched
     advance_alien(ship, state, calm, FixedRandom(value=0.0))
-    assert calm.timer == constants.ALIEN_MOVE_TICKS          # never hunts
+    assert calm.timer == constants.ALIEN_MOVE_TICKS          # no latch, no pursuit
 
-    # **[C $8A36] D-159** — the hunt latch `$64B4` is only consulted by the
-    # grille-INTACT dispatcher (`$89F7`); `alien_choose_move`, which runs when
-    # `$8676` reads 0, never looks at it and always loads `#$3C`. So the room
-    # needs a grille still in place for a pursuit timer to be possible at all.
-    # `_compass_ship()` has none, which under `$8676` semantics is the
-    # already-open case.
+    # **[C $8A36] D-159** — the latch is only read by the grille-INTACT
+    # dispatcher (`$89F7`); `alien_choose_move`, which runs when `$8676` reads
+    # 0, never looks at it. So the room needs a grille still in place.
     shut = _compass_ship()
     shut.grilles.append(Grille(room_id="A", is_open=False))
-    hurt = Alien(room_id="A", damage=40)                     # aggression -> 10/16
-    advance_alien(shut, state, hurt, FixedRandom(value=0.0))  # roll 0 < aggression
-    assert hurt.timer == constants.ALIEN_PURSUIT_TICKS       # hunting: faster
-    assert hurt.aggression == 0, "the $8A09 latch is spent by the move"
+    hurt = Alien(room_id="A", damage=40, hunting=True)
+    advance_alien(shut, state, hurt, FixedRandom(value=0.0))
+    assert hurt.timer == constants.ALIEN_PURSUIT_TICKS       # `$8A0C` #$14
+    assert not hurt.hunting, "`$8A09 STX $64B4`: the move clears the latch"
 
 
 def test_alien_without_a_grille_rerolls_into_a_move() -> None:
@@ -399,7 +398,9 @@ def test_being_wounded_by_the_alien_lowers_composure() -> None:
     )
     ripley.fear = 5
     parker.fear = 5
-    alien = Alien(room_id="C")  # co-located with ripley; parker is adjacent
+    # co-located with ripley; parker is adjacent. DISC-330: the latch ($64A3)
+    # was set at the end of its last turn, so this expiry is the encounter.
+    alien = Alien(room_id="C", met_crew=True)
     advance_alien(ship, state, alien, FixedRandom(value=0.99))
     assert ripley.fear == 5 + constants.COMPOSURE_HIT_ALIEN_ATTACK  # wounded -> -1
     assert parker.fear == 5      # adjacent, unharmed -> unchanged
@@ -431,7 +432,7 @@ def test_alien_wounds_co_located_crew_rather_than_instant_kill() -> None:
     # no victim roll follows ($41AA CPX #$01).
     ripley = CrewMember("ripley", "Ripley", Role.WARRANT_OFFICER, "A")
     state = GameState(crew={"ripley": ripley})
-    alien = Alien(room_id="A")
+    alien = Alien(room_id="A", met_crew=True)  # DISC-330: met at the end of its last turn ($64A3)
     advance_alien(_line_ship(), state, alien, RollRandom(7))
     assert ripley.alive is True
     assert ripley.health == constants.CREW_START_HEALTH - constants.ALIEN_WOUND_AMOUNT
@@ -442,7 +443,7 @@ def test_alien_wounds_a_crew_member_posts_a_notice() -> None:
     was the ATTACK_ALERT sound cue; there was no text at all (`$41C4`)."""
     ripley = CrewMember("ripley", "Ripley", Role.WARRANT_OFFICER, "A")
     state = GameState(crew={"ripley": ripley})
-    alien = Alien(room_id="A")
+    alien = Alien(room_id="A", met_crew=True)  # DISC-330: met at the end of its last turn ($64A3)
     advance_alien(_line_ship(), state, alien, RollRandom(7))
     assert state.notice == constants.NOTICE_ALIEN_WOUNDS.format(name="Ripley")
     assert state.notice_ticks == constants.NOTICE_TICKS
@@ -463,7 +464,7 @@ def test_alien_wounds_a_crew_member_even_if_armed() -> None:
             )
         },
     )
-    alien = Alien(room_id="A")
+    alien = Alien(room_id="A", met_crew=True)  # DISC-330: met at the end of its last turn ($64A3)
     advance_alien(_line_ship(), state, alien, RollRandom(7))   # D-177
     assert ripley.alive is True
     assert ripley.health == constants.CREW_START_HEALTH - constants.ALIEN_WOUND_AMOUNT
@@ -490,16 +491,17 @@ def test_resolve_attack_is_deterministic_per_item() -> None:
 
 def test_resolve_attack_the_prod_and_spanner_wound_too() -> None:
     # The old "lethal subset" was invented: the electric prod and spanner each
-    # deterministically wound +1 (ids 0-2 / 18-19, DISASSEMBLY §8.8).
-    for item in ("elctrc_prd", "spanner", "laser_pist"):
+    # deterministically wound +1 (ids 0-2 / 18-19, DISASSEMBLY §8.8); the
+    # laser wounds +2 (`$4B17` INC, then `$497A` INC again - DISC-344).
+    for item, wounds in (("elctrc_prd", 1), ("spanner", 1), ("laser_pist", 2)):
         alien = Alien(room_id="A")
         result = resolve_attack(alien, item)
-        assert result.hit is True and alien.damage == 1
+        assert result.hit is True and alien.damage == wounds
 
 
 def test_resolve_attack_kills_once_wounds_reach_the_threshold() -> None:
     alien = Alien(room_id="A", damage=constants.ALIEN_DAMAGE_TO_KILL - 1)
-    result = resolve_attack(alien, "laser_pist")  # +1 -> 50
+    result = resolve_attack(alien, "laser_pist")  # +2 -> 51 (DISC-344)
     assert result.hit is True and result.killed is True
     assert alien.alive is False
 
@@ -566,6 +568,7 @@ def _sim_ready_to_attack(*, airlock_open: bool) -> Simulation:
 def test_attack_order_kills_the_alien_and_wins_by_kill() -> None:
     sim = _sim_ready_to_attack(airlock_open=False)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.COMPLETED
     assert sim.state.phase is GamePhase.WON
@@ -576,6 +579,7 @@ def test_attack_order_kills_the_alien_and_wins_by_kill() -> None:
 def test_attack_order_in_an_open_airlock_wins_by_airlock() -> None:
     sim = _sim_ready_to_attack(airlock_open=True)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.win_route is WinRoute.ALIEN_AIRLOCKED
 
@@ -588,6 +592,7 @@ def test_attack_order_without_the_alien_present_is_blocked() -> None:
     )
     sim = Simulation(state=state, ship=ship)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.phase is GamePhase.RUNNING
@@ -600,6 +605,7 @@ def test_attack_order_posts_a_hits_alien_notice() -> None:
     own banner (full disassembly §8.8, `$4BE0`) was never shown."""
     sim = _sim_ready_to_attack(airlock_open=False)
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.notice == constants.NOTICE_HITS_ALIEN.format(name="Ripley")
     assert sim.state.notice_ticks == constants.NOTICE_TICKS
@@ -621,6 +627,7 @@ def test_smashing_the_tracker_on_attack_posts_its_own_notice() -> None:
     # FixedRandom - randrange does not map linearly onto random()).
     sim = Simulation(state=state, ship=ship, rng=RollRandom(0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.notice == constants.NOTICE_TRACKER_SMASHED.format(name="Ripley")
 
@@ -636,6 +643,7 @@ def test_entangling_with_the_net_posts_its_own_notice() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=RollRandom(0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.notice == constants.NOTICE_NET_USED.format(name="Ripley")
 
@@ -657,6 +665,7 @@ def test_attacking_with_an_exhausted_laser_posts_the_roms_own_message() -> None:
     )
     sim = Simulation(state=state, ship=ship)
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.notice == constants.NOTICE_LASER_EXHAUSTED.format(name="Ripley")
@@ -674,6 +683,7 @@ def test_using_an_empty_extinguisher_posts_the_roms_own_message() -> None:
     )
     sim = Simulation(state=state, ship=ship)
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.notice == constants.NOTICE_EXTINGUISHER_EMPTY.format(name="Ripley")
@@ -723,15 +733,17 @@ def test_a_badly_hurt_alien_is_blown_out_of_an_open_airlock() -> None:
 
     # At the very top of the damage scale the roll can never save it.
     sim = attempt(16, 0)
-    assert sim.state.phase is GamePhase.WON
-    assert sim.state.win_route is WinRoute.ALIEN_AIRLOCKED
+    # DISC-349: `$5AE5` blows it into space (`$BD`), alive - not a win.
+    assert sim.state.phase is GamePhase.RUNNING
+    assert sim.state.alien is not None and sim.state.alien.alive
+    assert sim.state.alien.room_id is None and sim.state.alien.space_return is not None
 
     # Just past the gate it is genuinely a gamble -- some seeds eject, some
     # leave it alive and one point worse off ($5B00 INC $7D45).
-    outcomes = [attempt(6, seed).state.alien.alive for seed in range(40)]
+    outcomes = [attempt(6, seed).state.alien.room_id is not None for seed in range(40)]
     assert any(outcomes) and not all(outcomes), "damage 6 must be a real roll"
     survivor = next(
-        s for s in range(40) if attempt(6, s).state.alien.alive
+        s for s in range(40) if attempt(6, s).state.alien.room_id is not None
     )
     sim = attempt(6, survivor)
     assert sim.state.alien is not None
@@ -957,6 +969,7 @@ def test_use_cat_box_in_the_wrong_room_is_blocked() -> None:
     )
     sim = Simulation(state=state, ship=_line_ship())
     sim.queue_order(Order("ripley", OrderType.USE))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.last_outcomes[0][1] is OrderOutcome.BLOCKED
     assert sim.state.jones_caught is False
@@ -1065,13 +1078,15 @@ def test_landed_attack_spills_acid_into_the_room() -> None:
     # (D-027: the harpoon's room-damage spill is +15, not the +6 other weapons
     # do — see constants.ROOM_DAMAGE_PER_ATTACK_HARPOON).
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.room_damage.get("A", 0) == constants.ROOM_DAMAGE_PER_ATTACK_HARPOON
 
 
 def test_non_harpoon_landed_attack_spills_the_smaller_amount() -> None:
-    # D-027: only the harpoon takes the +15/breach@5 room-damage path; every
-    # other weapon (spanner here) takes the +6/breach@14 path instead.
+    # D-027 / DISC-344: the harpoon takes the +15/breach@5 path, the laser fired
+    # on the surface the +6/breach@14 path, and every other weapon (the
+    # spanner here) adds nothing to the room at all.
     ship = _airlock_ship()
     state = GameState(
         crew={
@@ -1084,8 +1099,26 @@ def test_non_harpoon_landed_attack_spills_the_smaller_amount() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=FixedRandom(value=0.0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
+    sim.advance()
+    assert sim.state.room_damage.get("A", 0) == 0, "the spanner leaves the room"
+
+    laser = GameState(
+        crew={
+            "ripley": CrewMember(
+                "ripley", "Ripley", Role.WARRANT_OFFICER, "A", holding_init="laser_pist_1"
+            )
+        },
+        items={"laser_pist_1": ItemInstance("laser_pist_1", "laser_pist", room_id=None,
+                                            holder="ripley", uses_left=10)},
+        alien=Alien(room_id="A", damage=constants.ALIEN_DAMAGE_TO_KILL - 2),
+    )
+    sim = Simulation(state=laser, ship=ship, rng=FixedRandom(value=0.0))
+    sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.room_damage.get("A", 0) == constants.ROOM_DAMAGE_PER_ATTACK
+    assert laser.items["laser_pist_1"].uses_left == 9, "$4ACA: a charge per shot"
 
 
 def test_net_attack_entangles_the_alien_and_is_consumed() -> None:
@@ -1105,6 +1138,7 @@ def test_net_attack_entangles_the_alien_and_is_consumed() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=FixedRandom(value=0.0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.alien is not None
     # >= rather than an exact sum: the Alien's own per-tick move/timer
@@ -1133,6 +1167,7 @@ def test_tracker_attack_wounds_and_is_consumed() -> None:
     )
     sim = Simulation(state=state, ship=ship, rng=FixedRandom(value=0.0))
     sim.queue_order(Order("ripley", OrderType.ATTACK))
+    sim.state.crew["ripley"].step_timer = 0  # DISC-344: its countdown has run out
     sim.advance()
     assert sim.state.alien is not None
     assert sim.state.alien.damage == 1
@@ -1294,6 +1329,75 @@ def test_an_open_grille_measurably_pulls_the_alien_into_the_ducts() -> None:
     assert opened > 3 * shut, f"open={opened:.2%} vs shut={shut:.2%}"
 
 
+class _Rolls:
+    """A scripted `rng`: hands out the given rolls in order."""
+
+    def __init__(self, *rolls: int) -> None:
+        self.rolls, self.used = list(rolls), 0
+
+    def randrange(self, n: int) -> int:
+        assert n == 16
+        self.used += 1
+        return self.rolls.pop(0)
+
+
+def test_shuttlebay_routes_to_the_narcissus_as_game_start_patches_it() -> None:
+    """**[C $664A] DISC-328.** Init writes `$22` to `$7A5A` (route table 0,
+    SHUTTLEBAY) before any play, so band 0 leads to the NARCISSUS and the
+    MOVE TO list from SHUTTLEBAY no longer offers SHTTLSTORE."""
+    from alien_remake.core import gamedata_snapshot as gd
+
+    assert gd.ALIEN_ROUTES[0][32] == 34
+    assert gd.SURFACE_EXITS[32] == (34, 4, 16)
+    from alien_remake.core.alien import _begin_action
+
+    alien = Alien(room_id="shuttlebay")
+    _begin_action(nostromo_ship(), alien, _Rolls(0))      # band 0, not hunting
+    assert alien.dest_id == "narcissus" and not alien.dest_in_duct
+
+
+def test_corridor_6_has_no_grille_and_the_alien_still_takes_its_duct() -> None:
+    """**[C $89BF/$8A3D] DISC-329.** CORRIDOR_6's `$8676` byte is 0 from game
+    start, so the open-grille chooser runs and a roll of 12+ goes straight to
+    `alien_enter_duct $89D7`: there is no "has a grille" test to re-roll."""
+    from alien_remake.core.alien import _begin_action
+
+    alien = Alien(room_id="corridor_6")
+    rng = _Rolls(12)
+    _begin_action(nostromo_ship(), alien, rng)
+    assert rng.used == 1
+    assert alien.dest_id == "corridor_6" and alien.dest_in_duct
+    assert alien.timer == constants.ALIEN_DUCT_TICKS
+
+
+@pytest.mark.parametrize("roll, dest", [
+    (0, "shuttlebay"), (5, "shuttlebay"), (6, None), (12, None), (14, None),
+])
+def test_the_narcissus_uses_the_grille_shut_bands(roll: int, dest: str | None) -> None:
+    """**[C $8698/$89C4] DISC-329.** The NARCISSUS's `$8676` byte is 1 and is
+    never cleared, so its decision uses bands 3/6/9/12: rolls 0-5 lead to the
+    SHUTTLEBAY, 6-14 are self-references (a 60-pass hold when not hunting)."""
+    from alien_remake.core.alien import _begin_action
+
+    alien = Alien(room_id="narcissus")
+    rng = _Rolls(roll)
+    _begin_action(nostromo_ship(), alien, rng)
+    assert rng.used == 1
+    assert alien.dest_id == dest and not alien.dest_in_duct
+    assert alien.timer == constants.ALIEN_MOVE_TICKS
+
+
+def test_the_narcissus_refuses_the_duct_on_roll_15() -> None:
+    """**[C $89D0-$89D5] DISC-329.** Roll 15 is the shut path's duct roll, and
+    from room `$22` it is refused and rolled again."""
+    from alien_remake.core.alien import _begin_action
+
+    alien = Alien(room_id="narcissus")
+    rng = _Rolls(15, 1)
+    _begin_action(nostromo_ship(), alien, rng)
+    assert rng.used == 2 and alien.dest_id == "shuttlebay"
+
+
 # --- P2-17: the Alien carries its kill into the ducting ----------------------
 
 def test_the_alien_stows_a_victim_and_leaves_it_in_the_ducting() -> None:
@@ -1327,10 +1431,12 @@ def test_the_alien_stows_a_victim_and_leaves_it_in_the_ducting() -> None:
     assert state.stowed_crew_id is None
 
 
-def test_a_body_waits_while_someone_else_occupies_that_duct() -> None:
-    """[C $59AE-$59B9] `restore_stowed_char` scans the crew first and returns
-    without depositing if anyone is already in the ducting at the Alien's
-    position — so bodies do not stack up on a living crew member."""
+def test_a_body_is_dropped_even_where_someone_else_lies_in_the_duct() -> None:
+    """**[C $59AE-$59BE] DISC-343** (replaces the old "body waits" reading).
+    The occupancy loop counts X but indexes with Y, which the caller leaves at
+    8 (measured 938 of 955 calls), so it reads `$6509`/`$793D` and never
+    sees the crew: the body goes down even onto someone already there. The
+    original did exactly that in run k6 (KANE dropped onto DALLAS's body)."""
     from alien_remake.core.alien import restore_stowed_char
 
     victim = CrewMember("kane", "Kane", Role.EXECUTIVE_OFFICER, "commdcentr")
@@ -1343,14 +1449,8 @@ def test_a_body_waits_while_someone_else_occupies_that_duct() -> None:
     )
     alien = Alien(room_id="galley", in_duct=True)
     restore_stowed_char(state, alien)
-    assert state.stowed_crew_id == "kane", "should wait, not overwrite"
-    assert victim.room_id is None
-
-    # Once that duct clears, the body goes down.
-    other.in_duct = False
-    restore_stowed_char(state, alien)
     assert state.stowed_crew_id is None and victim.room_id == "galley"
-
+    assert victim.in_duct
 
 def test_launch_needs_the_container_aboard_not_just_a_caught_cat() -> None:
     """**[C $5B1F check_mother_refuses] D-153 — "GO GET JONES" is about the
@@ -1460,6 +1560,7 @@ def test_jones_will_not_walk_into_the_aliens_room() -> None:
         state=GameState(crew={}, jones_room_id=start_room, alien=Alien(room_id="narcissus")),
         ship=ship, rng=random.Random(0),
     )
+    probe._jones_timer = constants.JONES_MOVE_TICKS    # past the opening 100
     for _ in range(constants.JONES_MOVE_TICKS):
         probe._advance_jones()          # seeds the first candidate
     candidate = probe._jones_next
@@ -1469,6 +1570,7 @@ def test_jones_will_not_walk_into_the_aliens_room() -> None:
         state=GameState(crew={}, jones_room_id=start_room, alien=Alien(room_id=candidate)),
         ship=ship, rng=random.Random(0),
     )
+    blocked._jones_timer = constants.JONES_MOVE_TICKS
     for _ in range(constants.JONES_MOVE_TICKS * 6):
         blocked._advance_jones()
     assert blocked.state.jones_room_id == start_room, (
@@ -1534,6 +1636,7 @@ def test_an_open_airlock_keeps_venting_on_later_ticks() -> None:
     )
     sim.apply_special_option(SpecialOption(SpecialOptionType.OPEN_AIRLOCK, room_id="A"))
     assert latecomer.alive, "still safely next door"
+    latecomer.step_timer = 1        # DISC-349: the vent runs on `$6517` passes
 
     latecomer.room_id = "A"          # wanders into the open lock
     sim.advance()
@@ -1644,13 +1747,15 @@ def test_an_alien_that_survives_the_vent_is_thrown_stunned_and_surfaced() -> Non
         sim = Simulation(state=state, ship=ship, rng=random.Random(seed))
         sim.state.airlocks_open[lock] = True
         sim._vent_open_airlocks()
-        if not alien.alive:
-            continue                                        # blown out: the win
+        if alien.room_id is None:
+            continue                       # blown into space (DISC-349)
         assert alien.damage == 7, "$5B00 INC $7D45"
-        assert alien.room_id in throw_targets, "$5AEE: dest = rng >> 2 -> rooms 0-3"
+        # DISC-349: `$5AEE` writes the TARGET `$64E6`; it stays in the lock.
+        assert alien.room_id == lock
+        assert alien.dest_id in throw_targets, "$5AEE: dest = rng >> 2 -> rooms 0-3"
         assert alien.in_duct is False, "$5AFB STA $6501 = 0 forces it up"
         assert alien.timer == constants.ALIEN_VENT_STUN_TICKS   # $5AF6 #$78
-        if alien.room_id != lock:
+        if alien.dest_id != lock:
             moved += 1
     assert moved > 0, "the throw must be able to relocate it out of the lock"
 
@@ -1775,7 +1880,8 @@ def test_the_alien_holds_the_room_after_meeting_crew() -> None:
     for seed in range(60):
         ripley = CrewMember("ripley", "Ripley", Role.WARRANT_OFFICER, room)
         state = GameState(crew={"ripley": ripley})
-        alien = Alien(room_id=room, timer=1)
+        # DISC-330: the latch ($64A3) was set when it met her, a turn ago.
+        alien = Alien(room_id=room, timer=1, met_crew=True)
         advance_alien(ship, state, alien, _random.Random(seed))
         # Held the room, whichever way the attack roll went.
         assert alien.room_id == room, "it must not move on the encounter pass"
@@ -1786,6 +1892,155 @@ def test_the_alien_holds_the_room_after_meeting_crew() -> None:
         else:
             misses += 1
     assert hits and misses, "the sample should cover both roll outcomes"
+
+
+def test_the_alien_attacks_one_expiry_after_meeting_crew() -> None:
+    """**[C $8AD7/$72F9/$8C80] DISC-330 — the encounter waits for the latch.**
+
+    The pass the Alien walks in on crew is an ordinary turn: it lands, picks
+    its next move, and only at the end of that pass does `reset_attack_state`
+    set `$64A3`. The attack comes at the next expiry, in the room it is in,
+    and the move it picked stays pending (`$413C` never writes `$64E6`)."""
+    sim = Simulation(rng=random.Random(5))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    ripley = s.crew["ripley"]
+    ripley.room_id = "corridor_1"
+    s.alien = Alien(room_id="corridor_6", timer=1, dest_id="corridor_1")
+    a = s.alien
+    sim.advance()
+    assert a.room_id == "corridor_1" and ripley.health == constants.CREW_START_HEALTH
+    assert a.met_crew and a.attack_sequence, "latched at the end of the pass"
+    pending = (a.dest_id, a.dest_in_duct)
+    assert a.timer > 1
+    while a.timer > 1:
+        sim.advance()
+        assert a.met_crew and a.room_id == "corridor_1"
+    sim.advance()                                   # the expiry: $8AE1 JMP $413C
+    assert a.room_id == "corridor_1"
+    assert a.timer == constants.ALIEN_ENCOUNTER_HOLD_TICKS
+    assert (a.dest_id, a.dest_in_duct) == pending, "$413C keeps $64E6"
+
+
+@pytest.mark.parametrize("selected, timer", [
+    ("ripley", constants.ALIEN_SELECTED_MEETING_TICKS),   # $8CE1 found = selected
+    ("parker", constants.ALIEN_SELECTED_MEETING_TICKS),   # $8D26: selected is there too
+    ("kane", None),                                       # selected elsewhere
+    (None, None),                                         # nobody selected
+])
+def test_meeting_the_selected_character_sets_the_timer_to_20(
+    selected: str | None, timer: int | None,
+) -> None:
+    """**[C $8CE1-$8D46] DISC-333.** `reset_attack_state` hands the Alien a
+    20-pass timer (`$8D20`) when the selected character is with it - the
+    first crew member found, or (`$8D26`) any selected one in the same room
+    and duct state - overwriting the 60 its own turn loaded."""
+    sim = Simulation(rng=random.Random(5))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    s.crew["ripley"].room_id = s.crew["parker"].room_id = "corridor_1"
+    s.selected_crew_id = selected
+    s.alien = Alien(room_id="corridor_6", timer=1, dest_id="corridor_1")
+    sim.advance()
+    a = s.alien
+    assert a.met_crew
+    if timer is None:
+        assert a.timer != constants.ALIEN_SELECTED_MEETING_TICKS
+    else:
+        assert a.timer == timer
+
+
+def test_a_single_candidate_kill_drops_the_latch_and_a_crowded_one_does_not() -> None:
+    """**[C $4292-$42A3] DISC-330.** `alien_death_effects` clears `$64A3` and
+    stows the body only when `$64A7` == 1; with two candidates the body stays
+    and the latch stays set."""
+    from alien_remake.core.alien import alien_encounter
+
+    class Rolls:
+        def __init__(self, *r: int) -> None:
+            self.r = list(r)
+
+        def randrange(self, n: int) -> int:
+            return self.r.pop(0)
+
+    def kill(n_crew: int) -> tuple[Alien, GameState, CrewMember]:
+        crew = {
+            cid: CrewMember(cid, cid.title(), Role.WARRANT_OFFICER, "corridor_1")
+            for cid in ("ripley", "parker")[:n_crew]
+        }
+        victim = crew["ripley"]
+        victim.health = constants.CREW_INCAPACITATED_BELOW
+        state = GameState(crew=crew)
+        alien = Alien(room_id="corridor_1", met_crew=True)
+        rolls = (15,) if n_crew == 1 else (15, 0)       # attack; LSR picks slot 0
+        alien_encounter(state, alien, Rolls(*rolls))    # type: ignore[arg-type]
+        return alien, state, victim
+
+    alien, state, victim = kill(1)
+    assert not victim.alive and not alien.met_crew and state.stowed_crew_id == "ripley"
+    alien, state, victim = kill(2)
+    assert not victim.alive and alien.met_crew and state.stowed_crew_id is None
+    assert victim.room_id == "corridor_1"
+
+
+@pytest.mark.parametrize("roll, hunts", [(0, True), (1, True), (2, False), (15, False)])
+def test_the_hunt_roll_after_a_crew_hit(roll: int, hunts: bool) -> None:
+    """**[C $4C3F-$4CC6] DISC-335.** A hit the Alien survives rolls against
+    `$4781` = attackers with composure >= 4 (+1 each) + attackers whose first
+    item is an extinguisher (+1) + wounds/4. Here: one attacker, composure 5,
+    holding a prod, Alien at 4 wounds -> threshold 2. A landed roll sets the
+    latch and `$64A0`, gives the crew it lists +1 composure, and the Alien
+    decides at once; a miss changes nothing."""
+    from alien_remake.core.orders import Order
+
+    sim = Simulation(rng=random.Random(1))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    ripley = s.crew["ripley"]
+    ripley.room_id, ripley.fear = "corridor_1", 5
+    s.alien = Alien(room_id="corridor_1", timer=33, damage=4)
+    a = s.alien
+
+    class Rolls:
+        def randrange(self, n: int) -> int:
+            return roll
+
+    sim.rng = Rolls()                                  # type: ignore[assignment]
+    sim._orders_in_flight = [Order("ripley", OrderType.ATTACK, None)]
+    before = ripley.fear
+    sim._hunt_roll()
+    assert a.provoked is hunts                         # $4CB5 STA $64A0
+    assert ripley.fear == before + (1 if hunts else 0)
+    if hunts:
+        # `$4CC6 JSR alien_ai_dispatch` at once. CORRIDOR 1's grille is in
+        # place, so the hunting decision takes a surface room, clears the
+        # latch (`$8A09`) and runs on the pursuit timer (`$8A0C`).
+        assert a.timer == constants.ALIEN_PURSUIT_TICKS and not a.hunting
+    else:
+        assert a.timer == 33 and not a.hunting
+
+
+def test_jones_vetoes_against_the_alien_room_from_the_top_of_the_pass() -> None:
+    """**[C $721E/$7221] DISC-337.** `char_pump` runs Jones (`$721E`) before
+    `alien_tick` (`$7221`), so his veto `$88BB CMP $7935` compares his
+    candidate with the room the Alien is leaving, not the one it enters."""
+    sim = Simulation(rng=random.Random(2))
+    s = sim.state
+    sim._orders.clear()
+    for c in s.crew.values():
+        c.room_id, c.in_duct, c.step_timer = "computer", False, 0
+    s.jones_room_id = "mess"
+    sim._jones_timer, sim._jones_next = 1, "corridor_1"
+    s.alien = Alien(room_id="corridor_6", timer=1, dest_id="corridor_1")
+    sim.advance()
+    assert s.alien.room_id == "corridor_1", "the Alien stepped in this pass"
+    assert s.jones_room_id == "corridor_1", "but Jones had already moved"
 
 
 def test_the_alien_can_reach_every_deck_through_its_route_tables() -> None:
@@ -1821,7 +2076,13 @@ def test_the_alien_can_reach_every_deck_through_its_route_tables() -> None:
             if nxt < len(DECK):
                 stack.append(nxt)
 
-    assert len(seen) == len(DECK), (
+    # DISC-328: game start rewrites `$7A5A` (SHUTTLEBAY, table 0) from
+    # SHTTLSTORE to the NARCISSUS, and then no surface route leads into
+    # SHTTLSTORE (33) except its own self-references. The running original's
+    # tables hold exactly that, so 33 is the one room the surface graph
+    # cannot reach; the ducting still can.
+    shttlstore = ROOM_SLUGS.index("shttlstore")
+    assert seen == set(range(len(DECK))) - {shttlstore}, (
         f"only {len(seen)} of {len(DECK)} rooms reachable from the Alien's "
         "start through its own route tables"
     )
@@ -1951,7 +2212,7 @@ def test_a_random_start_does_not_change_how_the_alien_moves() -> None:
     assert fixed.state.alien is not None and house.state.alien is not None
     # Same starting room => identical behaviour thereafter is the invariant we
     # care about; force it and compare a run.
-    house.state.alien.room_id = fixed.state.alien.room_id
+    house.state.alien = dataclasses.replace(fixed.state.alien)   # the whole start
     house.rng = random.Random(99)
     fixed.rng = random.Random(99)
     for _ in range(300):
@@ -2021,3 +2282,55 @@ def test_a_wound_docks_composure_only_when_it_lands_on_three() -> None:
         assert after == before, (
             f"a wound to {health} docked composure; the ROM only docks at 3"
         )
+
+
+def test_a_vented_alien_comes_back_on_its_target() -> None:
+    """**[C $5AE5, $8BAB] DISC-349.** Blown into space (`$7935` = `$BD`) the
+    Alien keeps its timer and its target `$64E6`; when the timer runs out
+    `alien_tick` lands it there and it chooses its next move."""
+    ship = nostromo_ship()
+    alien = Alien(room_id=None, timer=2)
+    alien.space_return = "corridor_1"
+    state = GameState(crew={}, alien=alien)
+    advance_alien(ship, state, alien, random.Random(0))
+    assert alien.room_id is None and alien.timer == 1
+    advance_alien(ship, state, alien, random.Random(0))
+    assert alien.room_id == "corridor_1" and alien.space_return is None
+    assert alien.alive and alien.timer > 0
+
+
+
+def test_an_alien_victims_items_fall_where_they_die_unless_carried_off() -> None:
+    """**[C $42A6 relocate_object] DISC-362.** After the stow test the
+    victim's items move to its location: the room, if the body stays; `$BB`
+    (nowhere) if the Alien carried it off."""
+    from alien_remake.core.alien import alien_encounter
+    from alien_remake.core.items import ItemInstance
+
+    class Rolls:
+        def __init__(self, *r: int) -> None:
+            self.r = list(r)
+
+        def randrange(self, n: int) -> int:
+            return self.r.pop(0)
+
+    def kill(n_crew: int) -> tuple[GameState, ItemInstance]:
+        crew = {
+            cid: CrewMember(cid, cid.title(), Role.WARRANT_OFFICER, "corridor_1")
+            for cid in ("ripley", "parker")[:n_crew]
+        }
+        victim = crew["ripley"]
+        victim.health = constants.CREW_INCAPACITATED_BELOW
+        prod = ItemInstance("prod", "elctrc_prd", None, "ripley")
+        victim.carried.append("prod")
+        state = GameState(crew=crew, items={"prod": prod})
+        alien = Alien(room_id="corridor_1", met_crew=True)
+        rolls = (15,) if n_crew == 1 else (15, 0)
+        alien_encounter(state, alien, Rolls(*rolls))    # type: ignore[arg-type]
+        assert not victim.alive and not victim.carried
+        return state, prod
+
+    _, prod = kill(2)                       # body stays: the prod is on the floor
+    assert prod.holder is None and prod.room_id == "corridor_1"
+    _, prod = kill(1)                       # body carried off: the prod with it
+    assert prod.holder is None and prod.room_id is None

@@ -20,6 +20,8 @@ the marker itself, so the pointer does not inflate the count it describes.)
 
 from __future__ import annotations
 
+import math
+
 from .gamedata_snapshot import MORALE_WORDS as _MORALE_WORDS
 
 # --- Timing -------------------------------------------------------------------
@@ -39,10 +41,17 @@ from .gamedata_snapshot import MORALE_WORDS as _MORALE_WORDS
 #
 # Derivation: DISCOVERIES D-038, D-063, D-153, D-156.
 JIFFY_HZ = 60.0
+# **[C $4D89/$EA7E + oracle] DISC-355.** In play about 2% of CIA periods never
+# reach the jiffy handler: both raster paths leave through the KERNAL's
+# `$EA7E LDA $DC0D / RTI`, which acknowledges a timer-A underflow pending at
+# the same moment, so that jiffy is lost. Measured: 69-76 lost per 59.85 s,
+# 58.8-58.9 handler entries a second depending on the run. `JIFFY_HZ` stays
+# the CIA's own period (the front end's title music runs on it).
+PLAY_JIFFY_HZ = 58.85
 IRQ_JIFFIES_PER_ANIM_TICK = 9
-# The IRQ-derived animation rate (~6.67 Hz). Kept because it is what the IRQ
-# actually paces; it is NOT the world clock (that was the old approximation).
-ANIM_HZ = JIFFY_HZ / IRQ_JIFFIES_PER_ANIM_TICK
+# The IRQ-derived animation rate in play (~6.54 Hz). Kept because it is what
+# the IRQ actually paces; it is NOT the world clock (that is MAIN_LOOP_HZ).
+ANIM_HZ = PLAY_JIFFY_HZ / IRQ_JIFFIES_PER_ANIM_TICK
 
 # Measured on the real disk under emulation, not inferred: an execution
 # checkpoint on `main_loop ($719D)` counted 158 passes against 19,739,184
@@ -57,6 +66,12 @@ ANIM_HZ = JIFFY_HZ / IRQ_JIFFIES_PER_ANIM_TICK
 #
 # Derivation: DISCOVERIES D-063, D-075.
 MAIN_LOOP_HZ = 7.886
+#: **[C $71B0/$7453 + oracle] DISC-358.** A held direction steps once per pass,
+#: but a pass that moves the cursor is longer than an idle one (the row redraw
+#: at `$7520/$7530`): measured step gaps are ~125,215 cycles on the main menu
+#: (`$746A`, 7.87 Hz) and 126,880-128,400 on the character menu (`$7B72`,
+#: 7.67-7.77 Hz). Blended over the recorded runs: **7.829 Hz**.
+JOY_REPEAT_HZ = 7.829
 # One remake tick = one main-loop pass, so the world clock IS the loop rate.
 TICK_HZ = MAIN_LOOP_HZ
 
@@ -234,7 +249,10 @@ ALIEN_DIR_BOUNDS = (3, 6, 9)
 # hunting the Alien acts on the shorter pursuit timer (`$14` = 20) instead of the
 # normal 70. So the more you wound it, the faster it comes after you.
 ALIEN_PURSUIT_TICKS = 20        # `$14` move timer while hunting
-AGGRESSION_DAMAGE_DIVISOR = 4   # `$4781 += $7D45[0] / 4` per action
+AGGRESSION_DAMAGE_DIVISOR = 4   # [C $4C9F] `$4781 += $7D45[0] / 4` in the hunt roll
+#: [C $4C76 CMP #$04] an attacker with composure >= 4 adds 1 to the hunt roll's
+#: threshold (DISC-335).
+HUNT_ROLL_COMPOSURE = 4
 
 # (The invented `LETHAL_ITEM_IDS` "lethal subset" was removed in FV-1.6, 2026-07-11:
 # there is no lethal subset and no kill odds — combat is deterministic per item.
@@ -260,7 +278,7 @@ ITEM_ATTACK_DAMAGE: dict[str, int] = {
     "incineratr": 1,    # ids 3-5
     "spanner": 1,       # ids 18-19 ($498D CMP #$12 / BCS -> INC $7D45)
     "harpn_gun": 5,     # id 12     ($49F6 ADC #$05) — one shot, always lands
-    "laser_pist": 1,    # ids 13-15 (after the charge check)
+    "laser_pist": 2,    # ids 13-15: $4B17 INC, then $497A INC again (DISC-344)
     "net": 0,           # id 16 — no wound, but a real entangle effect: see
                         # ALIEN_NET_ENTANGLE_TICKS below (D-033).
     # D-033 (2026-07-24), corrected from 0: the "TRACKER SMASHED" path
@@ -299,7 +317,12 @@ ALIEN_DAMAGE_TO_KILL = 50   # [C $4980/$49FB] `CMP #$32` -> endgame_dispatch
 #: stashes items, remembers which rooms are burnt out, and reads the
 #: tracker rather than blindly re-approaching - should clear that bar more
 #: often than the scripted bot does, not less.
-UPDATED_ALIEN_DAMAGE_TO_KILL = 10
+#:
+#: **14 by the owner's choice, 2026-12-10 (DISC-369).** Re-measured as the
+#: UPDATED preset is actually played (`tools/updated_tuning.py`, DISC-366):
+#: at 10 a naive hunter won 50% and a planned squad 83%; at 14 they win 25%
+#: and 71% - the owner picked the harder game.
+UPDATED_ALIEN_DAMAGE_TO_KILL = 14
 # (The invented `ATTACK_HIT_CHANCE = 6/16` and `ATTACK_WOUND_AMOUNT` were removed
 # in FV-1.6: `resolve_attack` never rolls — the `CMP #$06` at $4976 compares the
 # item instance id, not an RNG value. Per-item damage is `ITEM_ATTACK_DAMAGE`.)
@@ -319,10 +342,9 @@ UPDATED_ALIEN_DAMAGE_TO_KILL = 10
 # Corrosion is real and fast.
 #
 # The rate here is one point per action cycle, which is the right order of
-# magnitude for that observation. [?] the exact cadence, and the two unmodelled
-# gates, still want a proper trace.
-#: **The magnitude is decoded; the CADENCE is the `[?]` (DISC-288, measured
-#: 2026-08-29, CLOSED the same day).** `$8ED0` is a single `INC`, so one point
+# magnitude for that observation; the cadence and both gates are traced below.
+#: **The magnitude is decoded; the cadence was the open question (DISC-288,
+#: measured 2026-08-29, CLOSED the same day).** `$8ED0` is a single `INC`, so one point
 #: per application, and that was never in doubt once the opcode was read.
 #:
 #: **The cadence, now decoded.** `$8EC0` applies it only when both gates pass:
@@ -380,7 +402,16 @@ ROOM_DAMAGE_ALIEN_PER_ACTION = 1  # [C $8ED0] INC $653F,X for the Alien's room
 #: fidelity correction to the base rate, not an added rule — via
 #: `Alien.corrode_credit`'s accumulator (see its own comment) so it needs no
 #: RNG (ORIGINAL's other seeded rolls are untouched).
-ALIEN_CORRODE_RATE = 0.71
+#:
+#: **DISC-336 - back to the ROM's literal 1.0, by measurement.** The ~1.4x
+#: gap came from where the remake corroded, not how often: it spent `$6563`
+#: on its next action, after landing the next move, and counted per *room
+#: change* while it also changed rooms too often. With the flag spent in its
+#: own pass (`advance_alien`) the oracle gate measures 1.31 room damage per
+#: 1000 passes at 1.0 against the original's 1.42 (16 + 16 runs, inside the
+#: spread), and 0.86 at 0.71. The accumulator stays: UPDATED still throttles
+#: through it.
+ALIEN_CORRODE_RATE = 1.0
 #: **DEC-044, UPDATED only — independent of `ALIEN_CORRODE_RATE`, not
 #: layered on top of it.** `1/6` reproduces DEC-044's original "once every
 #: 6 corrode-eligible actions" throttle exactly (6 * 1/6 = 1.0 credit), so
@@ -549,7 +580,8 @@ FEAR_BUMP_ALIEN_SAME_ROOM = 1   # (legacy name; unused since D-059)
 # when they're all in a room at once", per the user's play + the decode).
 # D-031: the real routine also skips anyone whose fear is currently exactly 0
 # (`LDA $7D55,X / BEQ skip` before the `INC`) -- crowding only amplifies
-# existing unease, applied in `sim.py`'s `_apply_fear_stressors`.
+# existing unease. DISC-335: `raise_crowd_fear` runs only in the hunt roll
+# (`Simulation._hunt_roll`); these two constants no longer drive anything.
 CROWD_THRESHOLD = 3
 FEAR_BUMP_CROWDED = 1
 # A crew member whose destination room already holds this many others **waits**
@@ -621,6 +653,10 @@ HEALTH_WOUNDED_AT_LEAST = 2    # health 2-3 -> index 1 ("WOUNDED")
 #
 # Derivation: DISCOVERIES D-177, D-188.
 ALIEN_ENCOUNTER_HOLD_TICKS = 0x28
+#: **[C $8D20 LDA #$14 / STA $64EE] DISC-333** - `begin_active_seq` sets the
+#: Alien's timer to 20 when `reset_attack_state` finds the selected character
+#: with it, overwriting what its own turn loaded.
+ALIEN_SELECTED_MEETING_TICKS = 0x14
 
 ALIEN_ATTACK_ROLL_AT_LEAST = 7      # $4155 CMP #$07 / BCS
 #: `$64A4`-`$64A6` is three bytes wide, so at most three candidates are ever
@@ -743,6 +779,11 @@ ROOM_MALFUNCTION_TYPE: dict[int, int] = {
 #: own bytes; all three were previously never displayed at all.
 NOTICE_MOTHER_REFUSES = "MOTHER refuses launch"   # $5B80, 21
 NOTICE_GO_GET_JONES = "Go get Jones"              # $5C33, 12
+#: **[C $5890-$5896] DISC-360** - FIGHT FIRE needs the acting character's
+#: first held object to be instance 8, 9 or 10 (`CMP #$08 / BCC`,
+#: `CMP #$0B / BCS`).
+FIGHT_FIRE_FIRST_INSTANCE = 8
+FIGHT_FIRE_LAST_INSTANCE = 10
 NOTICE_FIRE_OUT = "Fire Out"                      # $5950, 10 (2 trailing pads)
 #: **[C $4940/$4BE0, full disassembly §8.8] resolve_attack's own banner.**
 #: Printed for every attack that reaches the Alien, before the per-item
@@ -863,12 +904,23 @@ SCREEN_FX_SHAKE_TICKS = 8
 #: effects already do, not merely "different from the average."
 SOUND_TARGET_LUFS = -22.0
 SOUND_LUFS_TOLERANCE = 12.0
-#: **[C $561C `delay_long` = `LDA #$00 / LDX #$00` then `delay`]** the pause is
-#: 256 outer x 256 inner iterations of a ~10-cycle body. The remake cannot
-#: block its own loop, so the banner is shown for this many ticks instead and
-#: the border held black for the same span (`$5626-$5628 LDA #$00 / STA $D020`,
-#: restored to `#$06` by every caller afterwards).
-NOTICE_TICKS = 12
+#: **[C $561C `delay_long` = `LDX #$00` then `delay $561E`]** the pause is
+#: 256 outer x 256 inner iterations of a 47-cycle body (3.128 s CPU-only); in
+#: play, with the IRQ and VIC DMA, the call measures **3.495-3.497 s** in the
+#: oracle (DISC-356) and the main loop runs no pass during it. The remake does
+#: not block its own loop, so the banner is held this many ticks instead and
+#: the border black for the same span (`$5626-$5628 LDA #$00 / STA $D020`,
+#: restored to `#$06` by every caller afterwards). 12 ticks is 1.5 s, not the
+#: original's 3.5 s with the world frozen: how to present that freeze is the
+#: owner's call (todo PV-44).
+#:
+#: **PV-44, owner's decision 2026-12-10 (DISC-365):** ORIGINAL freezes the
+#: game for `DELAY_LONG_PLAY_SECONDS` under the three banners the ROM blocks
+#: on (`$5616` malfunction, `$5BB3` MOTHER refuses, `$5C0C` GO GET JONES) and
+#: then blanks the row, no pass having run; UPDATED keeps running and holds
+#: every row-24 banner this long - 3.5 s, the same time on screen.
+DELAY_LONG_PLAY_SECONDS = 3.496
+NOTICE_TICKS = round(DELAY_LONG_PLAY_SECONDS * TICK_HZ)      # 28
 #: `$5626` — `delay` blacks the border for its whole duration.
 NOTICE_BORDER = 0
 
@@ -996,36 +1048,39 @@ AUTO_DESTRUCT_TICKS = (AUTO_DESTRUCT_MINUTES + 1) * AUTO_DESTRUCT_SUBTICKS
 # --- Intro / front-end timing (R-30 / R-13; live-confirmed timed, not gated) --
 # The title auto-advances and the opening death notice clears on a timeout —
 # neither has a press-to-continue (D-014). The exact durations are calibration
-# [?] (measure against the running game, docs/re/VICE_CHECKS.md); these are
-# reasonable defaults at TICK_HZ (~6.7): title ~6 s, opening notice ~4 s.
+# measured in the oracle (DISC-356, below).
 #
 # LIVE-CAPTURED boot order (D-021, Archive/vice-mcp/capture_boot.py): the disk
 # boots into a "LOADING MENU" interstitial, the ShareData back-up NOTICE
 # (press-any-key), the "WELCOME TO ALIEN" front-end menu (1 ALIEN / Q QUIT), the
 # "DO YOU WANT INSTRUCTIONS? (Y OR N)" prompt, a "LOADING…. / PLUG JOYSTICK INTO
 # PORT TWO" interstitial, and only THEN the animated title. The two loading
-# interstitials are timed cards (no input); their durations are [?] calibration.
+# interstitials are timed cards (no input): LOADING MENU is measured
+# (`LOADING_MENU_TICKS`), LOADING... is drive I/O (`LOADING_PLAY_TICKS`).
 # **PV-26 closed 2026-08-07 (D-172) - COMPUTED, not guessed, and both were
 # ~5x too fast.** `delay ($561E)` is a countable loop: body 6+6+2+4+6+6+6+6+2 =
 # 44 cycles + a 3-cycle branch = 47 per inner iteration, 256 inner x 256 outer,
 # so `delay_long (LDX #$00)` is **3,081,727 cycles = 3.128 s PAL**.
 #
 # The title routine ($5E81) writes "JOSEPH CONRAD" and then calls `delay_long`
-# **eight times**, one before each of A-L-I-E-N ($5E8E/$5E96/$5E9E/$5EA6/$5EAE)
-# and three more after ($5EB6/$5EB9/$5EBC) before it RTSes. So the whole card
-# is 8 x 3.128 = **25.0 s** and the gap between letters is one `delay_long`.
-# At TICK_HZ that is 197 and 25 ticks; the old 40 and 6 made the title flash
-# past in 5 seconds. (The letters land at $0431/$0436/$043B/$0440/$0445 - row 1,
-# columns 9/14/19/24/29 - which is the spaced "A L I E N" of R-36.)
-TITLE_TICKS = 197
-#: **[C $50B8/$50BB] DISC-238 — corrected from 27 by D-172's own method.**
-#: `sub_5049`, the opening-death notice, ends with **two** `JSR delay_long`
-#: back to back before it RTSes. At D-172's computed 3.128 s each that is
-#: 6.256 s = 49 ticks. D-172 applied this arithmetic to the title card and the
-#: letter gap but never re-checked the opening, which kept an older guess of 27
-#: (3.4 s) — barely over one delay_long, so the notice cleared about twice as
-#: fast as the original's.
-OPENING_TICKS = 49
+# **eight times**: $5E8E before the A, one before each of L-I-E-N, and three
+# more after ($5EB6/$5EB9/$5EBC) before it RTSes. So letter k lands after k
+# calls. (The letters land at $0431/$0436/$043B/$0440/$0445 - row 1, columns
+# 9/14/19/24/29 - the spaced "A L I E N" of R-36.)
+#
+# **[C $5E8E-$5EBC + oracle] DISC-356.** D-172's 3,081,727 is the CPU-only
+# cycle count (3.128 s). With the program's own IRQ `$4D08`, the title music
+# and eight sprites stealing cycles, the eight calls measure **27,531,022
+# phi2 = 27.94 s** from entry `$4000` (`Archive/oracle-probes/
+# delay-long-real-duration/frontend_paths.py`), about 11% longer.
+PAL_PHI2_HZ = 985_248
+TITLE_DELAY_LONG_TICKS = 27_531_022 / 8 / PAL_PHI2_HZ * TICK_HZ   # ~27.55
+TITLE_TICKS = round(8 * TITLE_DELAY_LONG_TICKS)                   # 220
+#: **[C $50B8/$50BB] DISC-238, measured DISC-356.** `sub_5049`, the
+#: opening-death notice, ends with **two** `JSR delay_long` back to back. In
+#: the oracle (four sprites, the game IRQ) the pair takes 6,838,587-6,839,129
+#: phi2 = **6.94 s** = 54.7 ticks.
+OPENING_TICKS = 55
 # **[C-live] D-142 — MEASURED against the real disk image, 2026-08-06**
 # (`Archive/vice-mcp/measure_greenvalley.py`, WarpMode off per the standing
 # constraint). Two earlier passes (D-140/D-141) guessed this from this
@@ -1046,20 +1101,18 @@ LOADING_MENU_TICKS = 111    # "LOADING MENU" interstitial (~14.1 s) [C-live]
 #: be measured on a real 1541 and would vary with the drive. Left as a
 #: plausible ~3 s.
 LOADING_PLAY_TICKS = 20
-# The title's "ALIEN" is spelled out one letter at a time with a delay between
-# each (`$5E90`-`$5EB7`: five reverse-video chars A-L-I-E-N, `delay_long $561C`
-# between). Ticks between each letter appearing (5 letters shown by tick 30);
-# one `delay_long` apart - see the TITLE_TICKS block above (D-172).
-TITLE_LETTER_TICKS = 25
-#: When the fifth letter has landed and the card is just holding — the point a
-#: skip fast-forwards *to*, not past. Derived from the letter gap rather than
-#: written as 100, so the two cannot drift: the first letter is on screen at
-#: tick 0, so the fifth arrives four gaps later.
+# The title's "ALIEN" is spelled out one letter at a time, one `delay_long`
+# apart (`$5E8E`-`$5EAE`) - see the TITLE_TICKS block above (DISC-356). The
+# whole-tick gap, for pacing that steps in ticks (the legend's reveal).
+TITLE_LETTER_TICKS = round(TITLE_DELAY_LONG_TICKS)                # 28
+#: When the fifth letter has landed and the card is just holding - the point a
+#: skip fast-forwards *to*, not past. The A itself waits for the first call
+#: (`$5E8E` comes before `$5E91 STA $0431`), so the N lands after five.
 #:
 #: **Not the original**, in the sense that the ROM has no skip; but the *value*
 #: is, and what remains after it is the three trailing `delay_long`s at $5EB6/
-#: $5EB9/$5EBC — about 12 s of the card holding with the word complete.
-TITLE_REVEALED_TICKS = 4 * TITLE_LETTER_TICKS
+#: $5EB9/$5EBC - about 10.5 s of the card holding with the word complete.
+TITLE_REVEALED_TICKS = math.ceil(5 * TITLE_DELAY_LONG_TICKS)      # 138
 
 #: **[C EXITO.prg line 1100 `FOR XX=1TO3000`] D-175** - how long the Q/EXIT
 #: advert holds before `SYS 64738` resets the machine. An empty BASIC FOR loop
@@ -1067,11 +1120,12 @@ TITLE_REVEALED_TICKS = 4 * TITLE_LETTER_TICKS
 #: **3.2 s**. Expressed in remake ticks at TICK_HZ.
 EXIT_ADVERT_TICKS = 25
 
-#: **[C $4389-$43D0] D-176** - the DECK PLAN KEY / SOUND LEGEND screen is paced
-#: by **eight** `delay_long`s before `prompt_and_wait`, and `delay_long` is
-#: 3.128 s PAL (D-172). 8 x 3.128 = 25.0 s, expressed in remake ticks. It ends
-#: on PRESS ANY KEY, so this is the *unattended* duration, not a hard limit.
-INTRO_LEGEND_TICKS = 197
+#: **[C $4389-$43D0] D-176, measured DISC-356** - the DECK PLAN KEY / SOUND
+#: LEGEND screen is paced by **eight** `delay_long`s before `prompt_and_wait`
+#: (reached via `start_game $704E JSR game_init_mode`, so with the game's IRQ).
+#: The oracle measures 27,567,367 phi2 = **27.98 s**. It ends on PRESS ANY
+#: KEY, so this is the *unattended* duration, not a hard limit.
+INTRO_LEGEND_TICKS = round(27_567_367 / PAL_PHI2_HZ * TICK_HZ)   # 221
 
 # --- Game modes & the opening (GAME_SPEC §9, §11 #6) --------------------------
 # (`SHORT_START_OXYGEN` was removed with the rest of the oxygen system —
@@ -1158,6 +1212,15 @@ ANDROID_OBEY_MIN_HEALTH = 4        # $528A CMP #$04; below it, panic instead
 # (`$52DA`), flashing the screen background: the tell. From then on `$526A`
 # sends the android down its activated path (`$52F1`) instead.
 ANDROID_REVEAL_ALIEN_DAMAGE = 6    # $52A7 CMP #$06
+#: [C $52DE LDA #$02] the android's countdown after its reveal (DISC-339).
+ANDROID_REVEAL_TICKS = 2
+#: [C $53DB LDA #$32] the android's countdown after it wounds someone.
+ANDROID_ATTACK_TICKS = 0x32
+#: [C $5422 LDA #$2D] ATTACK ANDROID's countdown - flat, no action delay.
+ATTACK_ANDROID_TICKS = 0x2D
+#: [C $5DC1 LDA #$64 / STA $7D45] hull_breach writes 100 into the Alien's
+#: wound cell, which the ending reads as dead (DISC-351).
+HULL_BREACH_ALIEN_DAMAGE = 0x64
 ANDROID_REVEAL_MIN_HEALTH = 2      # $52C3 CMP #$02
 
 # **Panic-wander's own entry gate** ([C `resolve_char_move` $5170-$51EC],
@@ -1179,6 +1242,12 @@ PANIC_WANDER_MAX_COMPOSURE = 2     # $5170 CMP #$02 / BCC -> panic considered
 #: wanderer's own turn timer to 40 passes, and does so **whatever the roll
 #: produced**, including a destination equal to the room they are already in.
 PANIC_WANDER_TICKS = 0x28
+#: **[C $728F LDA #$20 / STA $64EE,Y] DISC-340** - `dispatch_char_action`
+#: refuses a move (3+ surfaced in the target room, or a duct entry below
+#: effective composure 2) and the character tries again in 32 passes.
+REFUSED_MOVE_TICKS = 0x20
+#: [C $728B CPX #$03] the surfaced count at which a room refuses a move.
+DISPATCH_ROOM_FULL = 3
 
 # **[C $4784 init_char_turn] D-151 — the companion-support term.**
 # Effective composure (`$6571`) = own base (`$7D55`) + the sum over every
@@ -1212,6 +1281,18 @@ JONES_CATCHERS: frozenset[str] = frozenset({"net", "cat_box"})
 #: replaces the old `[?]` `JONES_WALK_TICKS`, whose byte D-122 showed lands on
 #: `var_frame_divider` and was never a cat timer at all.
 JONES_MOVE_TICKS = 0x28
+#: **[C $6598 copying $6583 -> $656E] DISC-363 - where Jones starts.** The
+#: new-game template puts `$657D` (his room) at 4, CARGOPOD 2, and `$657F`
+#: (his countdown) at 100, so his first move is on pass 100, not 40.
+JONES_START_ROOM_INDEX = 4
+JONES_START_TICKS = 100
+#: **[C $5049-$505F] DISC-363 - the Alien's opening.** `sub_5049` puts it in
+#: the ducting (`$6501` = 1) at room 0, AIRLOCK 1, with `$64EE` = 10, and
+#: rolls its first destination from the 16-entry `$50DC` table: a room it
+#: emerges into, bursting the grille first if one is in place.
+ALIEN_OPENING_TICKS = 10
+ALIEN_OPENING_DESTS: tuple[int, ...] = (
+    18, 19, 20, 30, 14, 3, 4, 5, 9, 10, 11, 12, 22, 24, 20, 25)
 
 # --- Airlocks / BLOWLOCK ------------------------------------------------------
 # **[C $5A6A `blowlock_vent`] D-155.** An OPEN airlock vents continuously —

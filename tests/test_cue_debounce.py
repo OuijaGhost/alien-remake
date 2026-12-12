@@ -128,7 +128,9 @@ def test_the_floor_clears_the_repeat_that_actually_produces_the_cues() -> None:
     frame of slack, which is a stricter claim than anything here needs and
     would have forced the floor down for no reason.
     """
-    frames = PygameRenderer._JOY_REPEAT_RATE
+    import math
+
+    frames = math.floor(PygameRenderer._JOY_REPEAT_RATE)   # the shorter gap
     closest_ms = frames * (1000 / 30)
     assert render_audio.CUE_FLOOR_MS < closest_ms, (
         "the floor would swallow a held direction at the ROM's own rate"

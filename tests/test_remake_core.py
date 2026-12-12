@@ -21,7 +21,11 @@ def test_constants_trace_to_spec() -> None:
     # #$08, firing on the wrap below zero) — and it only drives sprites/sound.
     assert constants.IRQ_JIFFIES_PER_ANIM_TICK == 9
     # The IRQ paces sprite/sound animation only.
-    assert constants.ANIM_HZ == 60.0 / 9.0
+    # DISC-355: at the in-play jiffy rate, ~2% below the CIA's 60 Hz.
+    assert constants.ANIM_HZ == constants.PLAY_JIFFY_HZ / 9.0
+    assert 58.8 <= constants.PLAY_JIFFY_HZ <= 58.9
+    from alien_remake.audio import sfx
+    assert sfx.PLAY_IRQ_HZ == constants.PLAY_JIFFY_HZ      # one figure
     # [C-live] R-29: the WORLD clock is the free-running main loop at $719D,
     # measured at 7.886 Hz (158 passes / 20.035 emulated s). It is NOT the
     # IRQ-derived animation rate — that conflation was the old approximation.
@@ -109,3 +113,22 @@ def test_run_realtime_stops_when_game_lost() -> None:
     ticks = run_realtime(sim, NullRenderer(), max_ticks=100, sleep=lambda _: None)
     assert sim.state.phase is GamePhase.LOST
     assert ticks == 2
+
+
+def test_the_malfunction_banner_is_blanked_after_its_hold() -> None:
+    """**[C $5616/$563E] DISC-356.** `draw_damage_warning` holds the banner for
+    one `delay_long` and then blanks row 24; it does not stay up."""
+    import random
+
+    from alien_remake.core import gamedata_snapshot
+    from alien_remake.core.alien import _raise_malfunction
+    from alien_remake.core.sim import Simulation
+
+    sim = Simulation(rng=random.Random(0))
+    room = next(gamedata_snapshot.ROOM_SLUGS[i]
+                for i in constants.ROOM_MALFUNCTION_TYPE)
+    _raise_malfunction(sim.state, room)
+    assert sim.state.malfunction
+    for _ in range(constants.NOTICE_TICKS):
+        sim.advance()
+    assert sim.state.malfunction is None

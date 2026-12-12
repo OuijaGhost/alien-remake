@@ -323,6 +323,8 @@ _ROOM_MARKER_Y: tuple[int, ...] = (24, 96, -4, 16, 72, 102, 60, 56, 64, 56, 24, 
 #: `copy10_ptr` puts a 10-column *name* at column 0 of rows 19 and 21; the
 #: template's two halves both start at **column 10**.
 _ROOM_ROW, _CREW_ROW, _ALSO_ROW = 19, 21, 22
+#: `$0777 - $0770`: where `$59D4`'s text lands after the name (DISC-362).
+_CORPSE_TEXT_COL = 7
 _NAME_W = 10
 _TEMPLATE_COL = 10
 #: Fields inside the crew row, in *screen* columns (template index - 12 + 10).
@@ -370,13 +372,34 @@ def co_occupants(state: GameState, crew: CrewMember) -> list[str]:
     ]
 
 
+def damage_digits(damage: int) -> str:
+    """The two characters `damage_display_char ($8EEF)` writes for a room.
+
+    **[C $8EEF-$8F07] DISC-361**::
+
+        LDA $653F,X / LSR A / BCC +   ; odd -> '5' ($B5), even -> '0' ($B0)
+        STA $070C
+        LDA $653F,X / LSR A / ADC #$B0 / STA $070B
+
+    so the read-out is ``5 x damage`` while that fits in two digits. Past 19
+    the tens digit is not clamped: screen code `$B0 + damage/2` runs on into
+    `:;<=>?` and then the letters. Codes this font cannot name (`$40`, and
+    past `$5A`) fall back to the last representable one, `?`.
+    """
+    tens = (0x30 + (damage >> 1)) & 0x7F
+    if not (0x30 <= tens <= 0x3F or 0x41 <= tens <= 0x5A):
+        tens = 0x3F
+    return chr(tens) + ("5" if damage & 1 else "0")
+
+
 def bottom_panel_rows(
     room_name: str,
-    damage_pct: int,
+    damage: int,
     crew_name: str,
     status: str,
     morale: str,
     also_here: Sequence[str] = (),
+    body_name: str | None = None,
 ) -> list[str]:
     """Rows 18-24 of the play screen, laid out at the ROM's own columns.
 
@@ -403,7 +426,7 @@ def bottom_panel_rows(
     put(_ROOM_ROW, 0, room_name[:_NAME_W])
     put(_ROOM_ROW, _TEMPLATE_COL, ":")
     put(_ROOM_ROW, _TEMPLATE_COL + 2, "damage")
-    put(_ROOM_ROW, _DAMAGE_COL, f"{min(99, damage_pct):02d}%")
+    put(_ROOM_ROW, _DAMAGE_COL, damage_digits(damage) + "%")   # $070B/$070C
 
     put(_CREW_ROW, 0, crew_name[:_NAME_W])
     put(_CREW_ROW, _TEMPLATE_COL + 1, "is")
@@ -415,6 +438,13 @@ def bottom_panel_rows(
         put(_ALSO_ROW, 0, "also here:")                       # $7EDB
         for name, col in zip(also_here, _ALSO_NAME_COLS):
             put(_ALSO_ROW, col, name[:_NAME_W])
+    if body_name is not None:
+        # **[C $595A] DISC-362** - drawn after the status line, over row 22:
+        # the 10-cell name at `$0770`, then `$59D4` "'s body is here " at
+        # `$0777`, so a name is cut to 7 and a short one keeps its pad.
+        rows[_ALSO_ROW - _GREY_BAR_ROW] = [" "] * _C64_COLS
+        put(_ALSO_ROW, 0, f"{body_name:<{_NAME_W}}"[:_NAME_W])
+        put(_ALSO_ROW, _CORPSE_TEXT_COL, "'s body is here ")
 
     return ["".join(r) for r in rows]
 
@@ -695,6 +725,7 @@ class PlayMixin(RendererState):
         self._draw_status_line(state)
         self._draw_grille_caption(state)  # [C $8710] row 19, col 25
         self._draw_debug_markers(state)  # Ctrl+3; NOT the original
+        self._draw_grille_witness(state)  # $4730, row 23 (DISC-364)
         self._draw_attack_banner(state)  # $8BC4, row 23
         self._draw_notice_line(state)   # $55C9, row 24
         self._draw_jones_notice(state)    # D-149
@@ -1026,7 +1057,6 @@ class PlayMixin(RendererState):
         # Real structural (acid) damage for this room, as a % of the breach
         # threshold (full disassembly §8.6).
         damage = state.room_damage.get(crew.room_id, 0)
-        dmg_pct = 100 * damage // constants.HULL_BREACH_THRESHOLD
         here = co_occupants(state, crew)
         # **[C $7DCB] D-163** — `fear_band` reads `$6571`, the *derived*
         # composure, so the panel word includes the companion-support term
@@ -1035,8 +1065,12 @@ class PlayMixin(RendererState):
         morale = (
             self._sim.morale_for(crew) if self._sim is not None else crew.morale
         )
+        body = (self._sim.corpse_notice(crew_id)
+                if self._sim is not None else None)
+        body_crew = state.crew.get(body) if body is not None else None
         rows = bottom_panel_rows(
-            room_name, dmg_pct, crew.name, crew.status, morale, here
+            room_name, damage, crew.name, crew.status, morale, here,
+            body_name=body_crew.name if body_crew is not None else None,
         )
         for row, band_ix in ((_ROOM_ROW, 1), (_CREW_ROW, 2), (_ALSO_ROW, 2)):
             _, _, paper = _BOTTOM_BANDS[band_ix]
@@ -1171,6 +1205,23 @@ class PlayMixin(RendererState):
         _place(cells, 0, _ATTACK_BANNER)
         _place(cells, _ATTACK_BANNER_NAME_COL, victim.name[:_NAME_W])
         _, _, paper = _BOTTOM_BANDS[3]          # rows 23-24, yellow
+        self._surface.blit(
+            self._c64_or_sysfont("".join(cells).rstrip(), self._ink(state), paper),
+            (0, _ATTACK_BANNER_ROW * _C64_CELL),
+        )
+
+    def _draw_grille_witness(self, state: GameState) -> None:
+        """`find_witness $4730`: the room's 10-cell name at `$0798`, then
+        `$8BD4` " Grille bursts open" at `$07A2` - **DISC-364**."""
+        room_id = state.grille_witness_room
+        if room_id is None or self._attacking:
+            return
+        room = self._ship.rooms.get(room_id) if self._ship is not None else None
+        name = room.name if room is not None else room_id
+        cells = [" "] * _C64_COLS
+        _place(cells, 0, f"{name:<{_NAME_W}}"[:_NAME_W])
+        _place(cells, _NAME_W, " Grille bursts open")
+        _, _, paper = _BOTTOM_BANDS[3]
         self._surface.blit(
             self._c64_or_sysfont("".join(cells).rstrip(), self._ink(state), paper),
             (0, _ATTACK_BANNER_ROW * _C64_CELL),

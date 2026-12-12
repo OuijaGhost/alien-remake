@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import io
 import time
+from pathlib import Path
 
 import pygame  # the project's one optional runtime dependency (D-009)
 
 from .. import assets
 from ..audio import sfx
+from ..audio.intro import LOOP_NAME
 from ..core import constants, sound
 from ..core.flow import Screen
 from ..core.state import GameState
@@ -468,6 +470,24 @@ class AudioMixin(RendererState):
             except Exception:  # pragma: no cover - no audio device
                 pass
 
+    @staticmethod
+    def _start_intro_music(intro_wav: Path) -> None:
+        """Play ``intro_wav`` once, then repeat its loop file forever.
+
+        The original's tune is a 48-jiffy lead-in and then one 6120-jiffy
+        cycle repeated exactly (DISC-372), so the lead-in is heard once. The
+        loop file is only trusted beside the ``intro.wav`` it was cut from: a
+        player's own ``intro.wav`` in another root has none and simply loops
+        whole.
+        """
+        loop = intro_wav.with_name(LOOP_NAME)
+        pygame.mixer.music.load(str(intro_wav))
+        if loop.exists():
+            pygame.mixer.music.play(loops=0)
+            pygame.mixer.music.queue(str(loop), loops=-1)
+        else:
+            pygame.mixer.music.play(loops=-1)
+
     def _update_intro_music(self, screen: Screen) -> None:
         """Start/stop the intro tune so it plays only during the intro phase.
 
@@ -476,10 +496,9 @@ class AudioMixin(RendererState):
         headless/in CI. The audio *pipeline* (mos6502/sid/intro) stays
         correctness-critical and fails loud; only this playback is soft.
 
-        Loops (``loops=-1``): the real game holds on the title playing this
-        continuously (DECISIONS D-016). The render is one 102.4s filter-sweep
-        cycle rather than a sample-exact loop point (D-017), so each repeat has
-        an audible seam — a disclosed simplification.
+        Loops as the original does (DISC-372): ``intro.wav`` (the lead-in
+        plus one cycle) plays once, then ``intro_loop.wav`` beside it (the
+        cycle alone) repeats with no seam -- see :meth:`_start_intro_music`.
         """
         want = screen in self._INTRO_MUSIC_SCREENS
         if want == self._music_playing:
@@ -489,8 +508,7 @@ class AudioMixin(RendererState):
         try:
             if want:
                 init_mixer()
-                pygame.mixer.music.load(str(self._intro_wav))
-                pygame.mixer.music.play(loops=-1)
+                self._start_intro_music(self._intro_wav)
             else:
                 pygame.mixer.music.stop()
             self._music_playing = want
@@ -559,8 +577,7 @@ class AudioMixin(RendererState):
             return
         if was_playing_music and self._intro_wav is not None:
             try:
-                pygame.mixer.music.load(str(self._intro_wav))
-                pygame.mixer.music.play(loops=-1)
+                self._start_intro_music(self._intro_wav)
                 self._music_playing = True
             except Exception:  # pragma: no cover - needs a real device
                 pass

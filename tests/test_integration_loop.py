@@ -511,6 +511,7 @@ def test_an_order_for_someone_other_than_the_current_actor_is_rejected() -> None
     def on_input(backend: RecordingBackend, screen) -> list[InputEvent]:  # type: ignore[no-untyped-def]
         if not queued["done"] and flow.sim is not None:
             flow.sim.queue_order(Order(someone_else.id, OrderType.ATTACK))
+            flow.sim.state.crew[someone_else.id].step_timer = 0  # DISC-344: its countdown has run out
             queued["done"] = True
         return []
 
@@ -638,6 +639,7 @@ def test_skip_turn_drops_any_order_already_queued_for_the_skipping_actor() -> No
     def on_input(b: RecordingBackend, screen) -> list[InputEvent]:  # type: ignore[no-untyped-def]
         if flow.sim is not None:
             flow.sim.queue_order(Order(actor, OrderType.ATTACK))
+            flow.sim.state.crew[actor].step_timer = 0  # DISC-344: its countdown has run out
         b._skip_turn = True
         return []
 
@@ -689,3 +691,45 @@ def test_advancing_to_a_creature_slot_does_not_call_select_crew() -> None:
         "select_crew is a CONTROL-panel concept - it has nothing to select "
         "for the Alien's or Jones's own slot"
     )
+
+
+
+def _ticking_clock(step: float):  # type: ignore[no-untyped-def]
+    t = {"v": 0.0}
+
+    def now() -> float:
+        t["v"] += step
+        return t["v"]
+
+    return now
+
+
+def _banner_run(gates: bool) -> tuple[int, str | None]:
+    """Raise a delay_long banner on the first tick; count the ticks that run
+    over the next ~2 s of loop time, and report the banner left."""
+    flow = _playing_flow()
+    assert flow.sim is not None
+    flow.sim.weapon_breach_gates = gates          # False = the ORIGINAL preset
+    ticks = {"n": 0}
+    real = flow.sim.advance
+
+    def advance() -> None:
+        ticks["n"] += 1
+        real()
+        if ticks["n"] == 1:
+            flow.sim._post_notice("MOTHER", freeze=True)   # type: ignore[union-attr]
+    flow.sim.advance = advance                      # type: ignore[method-assign]
+    run_app(flow, RecordingBackend(), now=_ticking_clock(0.05),
+            sleep=lambda _: None, max_frames=20)
+    return ticks["n"], flow.sim.state.notice
+
+
+def test_original_freezes_the_game_under_a_delay_long_banner() -> None:
+    """**[C $5BB3] DISC-365 (PV-44).** Under ORIGINAL nothing ticks for the
+    3.5 s the ROM spends in `delay_long`; UPDATED keeps going with the banner
+    held `NOTICE_TICKS`."""
+    frozen_ticks, frozen_notice = _banner_run(gates=False)
+    running_ticks, running_notice = _banner_run(gates=True)
+    assert frozen_ticks == 1 and frozen_notice == "MOTHER"
+    assert running_ticks > 5 and running_notice == "MOTHER"
+    assert constants.NOTICE_TICKS == round(3.496 * constants.TICK_HZ)

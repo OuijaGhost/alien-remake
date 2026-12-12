@@ -20,7 +20,7 @@ from typing import Protocol
 
 from .core.alien import weapon_would_breach
 from .core.constants import (
-    NOTICE_TICKS, TICK_HZ, TURN_ALIEN_ACTOR, TURN_CREATURE_SLOT_TICKS,
+    DELAY_LONG_PLAY_SECONDS, NOTICE_TICKS, TICK_HZ, TURN_ALIEN_ACTOR, TURN_CREATURE_SLOT_TICKS,
 )
 from .core.flow import TIMED_SCREENS, GameFlow, InputEvent, Screen
 from .core.journal import Journal
@@ -89,13 +89,34 @@ def run_app(
     frame_period = 1.0 / frame_hz
     last_tick = now()
     frames = 0
+    #: **DISC-365 (PV-44).** Under ORIGINAL a banner the ROM shows inside a
+    #: blocking `delay_long` stops the game for that long: no pass, no input.
+    freeze_until: float | None = None
 
     # `flow.finished` is EXITO's `SYS 64738`: the Q/QUIT advert has held its
     # `FOR XX=1TO3000` and the program ends (D-185).
     while not renderer.should_quit() and not flow.finished:
         frame_start = now()
 
-        for event in renderer.poll_input(flow.screen):
+        events = renderer.poll_input(flow.screen)
+        if freeze_until is not None and flow.sim is not None:
+            if frame_start < freeze_until:
+                renderer.draw(flow)          # the banner, nothing moving
+                frames += 1
+                if max_frames is not None and frames >= max_frames:
+                    break
+                rest = frame_period - (now() - frame_start)
+                if rest > 0:
+                    (idle or sleep)(rest)
+                continue
+            # `clear_line_07c0` / `$563E`: the row is blanked and play resumes
+            # where it stopped - the frozen time is not caught up.
+            st = flow.sim.state
+            st.notice = st.malfunction = None
+            st.notice_ticks = 0
+            freeze_until = None
+            last_tick = frame_start
+        for event in events:
             flow.handle(event)
 
         if flow.screen is Screen.PLAYING and flow.sim is not None:
@@ -348,6 +369,13 @@ def run_app(
                 flow.sim.state.sound_cues.clear()
                 last_tick = frame_start
                 flow.sync_phase()
+                if flow.sim.state.freeze_request:
+                    flow.sim.state.freeze_request = False
+                    # ORIGINAL only (`weapon_breach_gates` is off exactly
+                    # there, as `flow.py` reads it); UPDATED keeps running and
+                    # simply holds the banner `NOTICE_TICKS`.
+                    if not flow.sim.weapon_breach_gates:
+                        freeze_until = frame_start + DELAY_LONG_PLAY_SECONDS
         elif flow.screen in TIMED_SCREENS:
             # The timed cards (loading interstitials, title, opening notice)
             # advance on the same tick schedule — no input (R-30 / R-13 / D-021).

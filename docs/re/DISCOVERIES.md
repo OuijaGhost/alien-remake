@@ -351,6 +351,51 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-325](#disc-325-p-9-closed-by-calibration-not-mechanism-a-live-oracle-session-blocked-on-input-injection) | 2026-09-07 | P-9 closed by calibration, not mechanism - a live-oracle session blocked on input injection |
 | [DISC-326](#disc-326-game-selection-s-cursor-was-invented-once-removed-then-reintroduced-updated-only) | 2026-09-13 | GAME_SELECTION's cursor was invented once, removed, then reintroduced - UPDATED only |
 | [DISC-327](#disc-327-the-alien-crossed-into-and-out-of-the-ducts-40-passes-early) | 2026-11-25 | the Alien crossed into and out of the ducts 40 passes early |
+| [DISC-328](#disc-328-game-start-patches-the-shuttlebay-route-it-leads-to-the-narcissus-never-to-shttlstore) | 2026-12-08 | game start patches the SHUTTLEBAY route: it leads to the NARCISSUS, never to SHTTLSTORE |
+| [DISC-329](#disc-329-the-alien-s-duct-choice-reads-the-grille-byte-not-has-a-grille) | 2026-12-08 | the Alien's duct choice reads the grille byte, not "has a grille" |
+| [DISC-330](#disc-330-the-alien-attacks-through-the-64a3-latch-one-turn-after-it-meets-crew) | 2026-12-08 | the Alien attacks through the `$64A3` latch, one turn after it meets crew |
+| [DISC-331](#disc-331-killing-the-selected-character-ends-that-pass-early-through-draw-map-enter-loop) | 2026-12-09 | killing the selected character ends that pass early, through `draw_map_enter_loop` |
+| [DISC-332](#disc-332-the-sid-reads-are-audio-only-vice-s-dummy-sound-device-makes-d-074-s-and-d-148-s-captures-suspect) | 2026-12-09 | the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect |
+| [DISC-333](#disc-333-meeting-the-selected-character-gives-the-alien-a-20-pass-timer) | 2026-12-08 | meeting the selected character gives the Alien a 20-pass timer |
+| [DISC-334](#disc-334-a-duct-choice-is-re-decided-while-crew-are-with-the-alien-8c72-jmp-89b4) | 2026-12-08 | a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`) |
+| [DISC-335](#disc-335-the-hunt-latch-is-set-only-by-a-crew-hit-and-it-holds-until-a-hunting-move) | 2026-12-08 | the hunt latch is set only by a crew hit, and it holds until a hunting move |
+| [DISC-336](#disc-336-the-alien-corrodes-the-room-it-lingers-in-in-the-same-pass-the-rate-is-the-rom-s-1-0) | 2026-12-08 | the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0 |
+| [DISC-337](#disc-337-jones-moves-before-the-alien-in-each-pass) | 2026-12-08 | Jones moves before the Alien in each pass |
+| [DISC-338](#disc-338-a-death-is-mourned-when-a-witness-s-turn-starts-beside-the-body) | 2026-12-08 | a death is mourned when a witness's turn starts beside the body |
+| [DISC-339](#disc-339-the-android-acts-only-on-its-own-turn-reveal-re-arms-2-a-hit-50-a-wander-40) | 2026-12-08 | the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40 |
+| [DISC-340](#disc-340-a-refused-move-waits-32-passes-leaving-the-ducts-steadies-entering-needs-composure-2) | 2026-12-08 | a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2 |
+| [DISC-341](#disc-341-a-broken-crew-member-s-order-gives-way-to-the-composure-gate-and-a-full-room-makes-a-move-wait-32) | 2026-12-08 | a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32 |
+| [DISC-342](#disc-342-effective-composure-is-computed-at-the-start-of-a-turn-and-cached-bodies-in-the-room-count) | 2026-12-08 | effective composure is computed at the start of a turn and cached; bodies in the room count |
+| [DISC-343](#disc-343-given-the-original-s-own-rolls-the-remake-now-plays-the-idle-game-pass-for-pass-what-is-left-is-the-rng) | 2026-12-10 | given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG |
+| [DISC-344](#disc-344-attack-is-carried-out-when-its-countdown-runs-out-only-the-harpoon-and-a-surface-laser-damage-the-room-the-laser-wounds-2-and-spends-a-charge) | 2026-12-08 | ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge |
+| [DISC-345](#disc-345-every-panel-row-but-quit-cancels-get-and-leave-take-no-time-the-second-item-goes-to-the-spare-hand-the-in-hand-row-does-nothing) | 2026-12-08 | every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing |
+| [DISC-346](#disc-346-the-harpoon-kills-its-firer-and-the-room-and-destroys-their-items) | 2026-12-08 | the harpoon kills its firer and the room, and destroys their items |
+| [DISC-347](#disc-347-after-the-revealed-android-strikes-the-attack-row-aims-at-it) | 2026-12-10 | after the revealed android strikes, the ATTACK row aims at it |
+| [DISC-348](#disc-348-a-quiet-tracker-leaves-a-reading-crew-standing-there-start-a-turn-with-1-composure) | 2026-12-10 | a quiet tracker leaves a reading; crew standing there start a turn with +1 composure |
+| [DISC-349](#disc-349-venting-the-alien-is-not-a-win-it-comes-back-a-survived-vent-leaves-it-in-the-lock-the-vent-runs-on-6517-passes) | 2026-12-08 | venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes |
+| [DISC-350](#disc-350-mother-refuses-launch-while-the-alien-is-in-the-narcissus) | 2026-12-08 | MOTHER refuses launch while the Alien is in the NARCISSUS |
+| [DISC-351](#disc-351-the-rating-s-base-follows-the-alien-s-wound-cell-and-64cf-a-hull-breach-rates-05) | 2026-12-08 | the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05 |
+| [DISC-352](#disc-352-before-counting-survivors-the-ending-zeroes-everyone-left-behind) | 2026-12-10 | before counting survivors the ending zeroes everyone left behind |
+| [DISC-353](#disc-353-catching-jones-matches-the-original-exactly-verified-no-change) | 2026-12-10 | catching Jones matches the original exactly (verified, no change) |
+| [DISC-354](#disc-354-the-engine-fire-burns-on-the-pass-its-counter-wraps) | 2026-12-08 | the engine fire burns on the pass its counter wraps |
+| [DISC-355](#disc-355-in-play-the-jiffy-handler-runs-58-85-times-a-second-not-60) | 2026-12-08 | in play the jiffy handler runs 58.85 times a second, not 60 |
+| [DISC-356](#disc-356-delay-long-is-3-5-s-with-the-machine-running-the-front-end-cards-and-the-malfunction-banner-follow) | 2026-12-08 | `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow |
+| [DISC-357](#disc-357-the-hull-breach-spiral-is-31-passes-about-8-6-s) | 2026-12-08 | the hull-breach spiral is 31 passes, about 8.6 s |
+| [DISC-358](#disc-358-a-held-direction-repeats-at-7-83-hz-not-7-5) | 2026-12-08 | a held direction repeats at 7.83 Hz, not 7.5 |
+| [DISC-359](#disc-359-the-heartbeat-and-tracker-pings-beat-every-divider-1-jiffies-in-play) | 2026-12-10 | the heartbeat and tracker pings beat every divider + 1 jiffies, in play |
+| [DISC-360](#disc-360-fight-fire-reads-the-character-s-first-held-object-and-only-extinguishers-8-10-work) | 2026-12-10 | FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work |
+| [DISC-361](#disc-361-the-room-damage-read-out-is-8eef-s-two-characters-hypersleep-verified) | 2026-12-10 | the room-damage read-out is `$8EEF`'s two characters; hypersleep verified |
+| [DISC-362](#disc-362-bodies-the-duct-discovery-notice-and-a-victim-s-items-fall-where-they-die) | 2026-12-10 | bodies: the duct discovery notice, and a victim's items fall where they die |
+| [DISC-363](#disc-363-a-new-game-the-alien-starts-in-the-ducting-with-a-rolled-first-room-and-jones-in-cargopod-2) | 2026-12-10 | a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2 |
+| [DISC-364](#disc-364-grille-bursts-open-stays-on-row-23-until-the-alien-s-next-turn) | 2026-12-10 | "Grille bursts open" stays on row 23 until the Alien's next turn |
+| [DISC-365](#disc-365-the-delay-long-banners-original-freezes-updated-holds-pv-44-owner-s-decision) | 2026-12-10 | the delay_long banners: ORIGINAL freezes, UPDATED holds (PV-44, owner's decision) |
+| [DISC-366](#disc-366-updated-played-as-the-preset-really-is-50-for-a-naive-hunter-83-for-a-planned-squad) | 2026-12-10 | UPDATED, played as the preset really is: 50% for a naive hunter, 83% for a planned squad |
+| [DISC-367](#disc-367-a14-settled-the-idle-alien-is-inside-the-original-s-spread-on-its-own-random-numbers) | 2026-12-10 | A14 settled: the idle Alien is inside the original's spread on its own random numbers |
+| [DISC-368](#disc-368-re-recorded-on-the-wav-device-the-title-music-s-filter-does-sweep-and-the-siren-sweeps-at-0-533-s) | 2026-12-10 | re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s |
+| [DISC-369](#disc-369-updated-s-alien-takes-14-wounds-owner-s-choice) | 2026-12-10 | UPDATED's Alien takes 14 wounds (owner's choice) |
+| [DISC-370](#disc-370-the-sid-envelope-is-now-the-chip-s-counter-the-title-filter-sweep-follows-it) | 2026-12-11 | the SID envelope is now the chip's counter; the title filter sweep follows it |
+| [DISC-371](#disc-371-the-title-music-s-voices-hold-full-volume-because-the-gate-on-comes-26-cycles-after-the-gate-off) | 2026-12-11 | the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off |
+| [DISC-372](#disc-372-the-title-tune-repeats-a-6120-jiffy-cycle-exactly-after-a-48-jiffy-lead-in) | 2026-12-11 | the title tune repeats a 6120-jiffy cycle exactly, after a 48-jiffy lead-in |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -3201,11 +3246,13 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 
       8C6B  JSR find_crew_with_alien
       8C6E  CPY #$08 / BEQ $8C75    ; Y == 8 = "none found" -> RTS
-      8C72  JMP $89B4               ; otherwise -> the encounter handler
+      8C72  JMP $89B4               ; otherwise -> choose again
 
-  i.e. after the Alien moves, if any crew member is now in its room the
-  encounter path runs; otherwise nothing happens. `Y == 8` is the not-found
-  sentinel (crew occupy slots 1..7).
+  *Corrected by DISC-334:* `$89B4` is the chooser, not an encounter handler.
+  `alien_apply_move` ends a duct entry (`$89E5`) or a duct crawl (`$8AB1`),
+  and when `find_crew_with_alien` finds a crew member in the Alien's room
+  with its duct flag and health >= 2 the whole decision is re-rolled.
+  `Y == 8` is the not-found sentinel (crew occupy slots 1..7).
 - **`init_c ($5DEB)`** — the **title** screen's VIC setup (called from `$4023`),
   distinct from the selection screen's `sub_screen_setup ($5FC3)`: sprites off
   (`$D015`/`$D01B` = 0), `$D025` = 7 / `$D026` = 1 (sprite multicolours),
@@ -4353,10 +4400,11 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
   evidence the player sees the change. Anything reopened must now be reproduced
   through `run_app`/`PygameRenderer`, not `Simulation` alone.
 - **★ P3-4 — the attack BLANKS the map, and the routine that does it was one
-  call away all along.** `begin_active_seq ($8D1A)` is two instructions::
+  call away all along.** `begin_active_seq ($8D1A)` is four instructions::
 
       8D1A  JSR clear_map_colors   ; $7EE5 — fill the 30x18 colour area with 0
       8D1D  JSR begin_active_play  ; $4F90 — siren + composite
+      8D20  LDA #$14 / STA $64EE   ; the Alien's timer -> 20 (DISC-333)
 
   `clear_map_colors` is the same routine the duct map uses (D-092). Black ink on
   a black background makes the deck plan **vanish**, and only then is the Alien
@@ -4767,7 +4815,9 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
   what `$6586` — labelled "9 per-character walk durations" since the tables
   were first decoded — actually is.
 - **★ Nothing in `ALIEN.prg` reads `$6586` at all.** The only access anywhere
-  near it is `sub_beep ($659A)`: `LDA $6583,Y / STA $656E,Y` for 21 bytes. So
+  near it is the game-reset routine labelled `sub_beep` (entry `$6598`, loop at
+  `$659A`; it does far more than beep - DISC-328): `LDA $6583,Y / STA $656E,Y`
+  for 21 bytes. So
   the region from `$6583` is the **pristine backup of the runtime state block
   at `$656E`**, copied over it at game start — and the crew's starting
   composure table (`$6571`) sits inside that block.
@@ -16276,3 +16326,1326 @@ on) 6/16 -> 4/16; the two pinned tests moved from seed 0 to seed 3. UPDATED at
 25% is now under DEC-044's 30-60% band - left for the owner. Full suite
 passed, mypy clean. `docs/re/GAMEDATA.md` §1.4 corrected (Jones's room is
 `$657D`, not `$7935` slot 8).
+
+
+## DISC-328 - game start patches the SHUTTLEBAY route: it leads to the NARCISSUS, never to SHTTLSTORE
+
+**Found:** 2026-12-08 by the oracle investigation (findings
+`route-7a5a-runtime-patch`, `route-table0-room32-init-patch`,
+`route-table0-shuttlebay-init-patch`); fixed 2026-12-09.
+
+**What the original does.** New-game init (`$6598`, the game reset) ends with
+`$6640 LDA #$20 / STA $7A5C / STA $7A80 / $6648 LDA #$22 / $664A STA $7A5A`
+before any play. `$664A` is the only writer of `$7A5A` in the listing. Only
+that store changes a value: route table 0's SHUTTLEBAY row (`$7A3A+32`) is
+`$21` (SHTTLSTORE) in the disk image and `$22` (NARCISSUS) in play. The
+running original's RAM (walking.vsf) holds 34 there; the other 174 bytes of
+the five tables already matched the remake. Every reader of `$7A3A,Y` sees the
+patched byte: the Alien's surface move (`$89EC`, `$8A44`), Jones (`$897E`,
+rolls 0-1 of 8), the tracker (`$8DB6`) and the MOVE TO menu builder (`$7868`).
+In 16 runs Jones left SHUTTLEBAY for NARCISSUS 30 times and for SHTTLSTORE
+never; replaying every recorded Jones roll through the remake matched all
+77 326 passes once table 0 row 32 was 34 (investigation, `jones_replay.py`).
+
+**Consequence for play.** With the patch no route table sends anyone to room
+33 except room 33 itself, so on the surface a crew member in SHUTTLEBAY is
+offered NARCISSUS, CARGOPOD 2 and ENGINEERNG, not SHTTLSTORE
+(`SURFACE_EXITS[32]` (33, 34, 4, 16) -> (34, 4, 16), the same list the
+investigation got by calling `$7856` in the oracle).
+
+**Not applied:** the launch-with-the-Alien-aboard patch `$5C25-$5C2F`
+(`$7A7E=$20`, `$7A5C=$7A80=$22`, reached from `$5C1B CMP #$22`). It is not an
+init write, it never touches `$7A5A`, and init does not undo `$7A7E`; it
+belongs to box E3.
+
+**Action:** `src/alientools/gamedata.py` `ROUTE_INIT_PATCHES` / `_patch_routing`
+apply the three init stores when the tables are decoded; `gamedata_snapshot.py`
+regenerated (`ALIEN_ROUTES[0][32]` 33 -> 34, `SURFACE_EXITS[32]`). Gate: all
+5 x 35 route bytes equal the running original's RAM (`out/oracle/N1/routes.json`,
+probe `Archive/oracle-probes/N1/routes.py`), and the exhaustive chooser sweep
+no longer shows its room-32 cause.
+
+## DISC-329 - the Alien's duct choice reads the grille byte, not "has a grille"
+
+**Found:** 2026-12-08 by the oracle investigation (findings
+`room13-no-grille-duct-entry`, `narcissus-grille-byte-shut-distribution`);
+fixed 2026-12-09.
+
+**What the original does.** The surface chooser picks its distribution from
+the room's `$8676` byte alone (`$89BF LDA $8676,Y / BEQ $8A36`): nonzero takes
+the grille-shut bands at `$89C4` (duct on roll 15, refused from room `$22` at
+`$89D0-$89D5`, hunt latch read at `$89CB`/`$89F7`); zero takes
+`alien_choose_move $8A36` (duct on 12-15, `$8A3D JMP alien_enter_duct $89D7`).
+There is no "does this room have a grille" test anywhere in `$89B4-$8A71`.
+`$8676` is filled at game start from the 35-byte template `$869A` (`$65DB`,
+Y = 0..$22): every room's byte is 1 except CORRIDOR_6 (13), which is 0 - the
+one room whose deck plan draws no grille. NARCISSUS (34, `$8698`) is 1.
+
+**What the remake did.** It modelled a `Grille` object only where one is
+drawn, and treated "no Grille" as open. For CORRIDOR_6 that gave the right
+bands but then re-rolled a duct roll ("no grille here: roll again"), where
+the ROM goes in. For NARCISSUS it used the open bands (3/5/7/9, duct from 12)
+instead of the shut ones (3/6/9/12, duct only on 15, which `$89D5` refuses):
+roll 5 went to SHUTTLEBAY instead of holding, and rolls 12-14 drew an extra
+number the ROM does not.
+
+**Action:** `core/alien.py` `_begin_action`: `shut` is also true in the
+NARCISSUS; the `$89D0` refusal applies only on the shut path; a duct roll is
+taken from any room with ducting (the remaining guard is for synthetic test
+maps only). Gate: the exhaustive chooser sweep (`Archive/oracle-probes/
+alien-chooser/exhaustive_chooser.py`, every room x duct flag x grille byte x
+hunt latch x first roll x 3 roll streams, ROM `$89B4` called in the oracle):
+the CORRIDOR_6 cause (24 cases) and the SHUTTLEBAY cause are gone; the 63
+NARCISSUS mismatches left are all for grille byte 0 there, a state the sweep
+pokes but play never reaches unless a crew member removes the NARCISSUS
+grille (`$8765 STA $8676,Y` in the REMOVE GRILLE handler - whether that
+option is ever offered in room 34 is unmeasured; the remake offers no grille
+there). The rest are the hunt-latch rules of box A7
+(`out/oracle/N2/exhaustive.txt`).
+
+## DISC-330 - the Alien attacks through the `$64A3` latch, one turn after it meets crew
+
+**Found:** 2026-12-08 by the oracle investigation (findings
+`encounter-deferred-via-64a3`, `encounter-gate-reads-stale-latch`,
+`encounter-gate-is-a-latch-not-arrival`, `hold-keeps-pending-target`,
+`duct-encounter-missing`, `attack-latch-6562-spans-episode`,
+`stow-only-single-candidate`); fixed 2026-12-09.
+
+**What the original does.** `alien_tick $8ACE` reads the latch `$64A3`
+before it lands anything (`$8AD7 LDA $64A3 / BEQ $8AE4`, `$8ADC LDA $64A0 /
+BNE $8AE4`, `$8AE1 JMP $413C`). Only `reset_attack_state $8C80` writes it, at
+the end of `char_pump` (`$72F9`), and only on a pass with `$6517` set - the
+Alien's ordinary turn (`$8B62`, burst included) or a crew countdown reaching
+zero (`$723B`): `$8C85` clears `$6562`, `find_crew_with_alien $8C49` looks for
+slot 1-7 with the Alien's `$7935`, its `$6501` and health >= 2, and either
+`$8CD9 INC $6562 / $8CDE STA $64A3 = 1` or `$8CA9 STA $64A3 = 0`. So:
+
+* the pass the Alien walks in on crew is an ordinary turn (land, pick the next
+  move); the latch rises at the end of it and the attack comes at the next
+  expiry - measured 20 or 60 passes later, never 0 (16 meetings, k0-15);
+* `$413C` re-arms 40, never writes `$64E6`, and never corrodes: the pending
+  move survives every hold and is taken on the first ordinary turn after the
+  latch drops (0 of 276 encounter passes corroded or moved);
+* `$413C` rolls first (`$4152`, nothing on 0-6) and only then looks for a
+  victim, on the surface (`$4185-$41A7`, `$64A7` = how many) or **in the
+  ducting** (`$415A-$4182`: the first crew member in the ducting at the same
+  room, `$64A7` forced to 1) - the latch compares `$6501`, so a shared duct
+  position arms it too;
+* `alien_death_effects $4292` clears the latch and stows the body only when
+  `$64A7 = 1` (`$4299` before the `$429E` slot test); with two or three
+  candidates the body stays and the latch stays set (7 replayed kills);
+* `$6562` stays up for the whole episode (runs of 260-980 passes), not one
+  pass per wound.
+
+**What the remake did.** It landed the move first and ran the encounter in
+the new room on the arrival pass (23 of 28 meetings attacked at once, the
+rest walked out), dropped a pending surface move on a hold, had no duct
+encounter, stowed every kill, and treated `$6562` as a one-pass cue.
+
+**Action:** `core/alien.py` - `Alien.met_crew` (`$64A3`) and
+`Alien.dispatched` (`$6517` from the Alien); `advance_alien` tests the latch
+before landing (hold 40 + `alien_encounter`, nothing else) and otherwise takes
+the ordinary turn; `alien_encounter` is `$413C-$4292` (roll first, duct
+branch, single-candidate latch clear and stow). `core/sim/__init__.py` -
+`_reset_attack_state` at step 3.75 on `$6517` passes; `_attack_sequence_active`
+reads `Alien.attack_sequence`. Not modelled yet, each with its box: the
+`$64A0` half of the gate and the `$8CAC-$8CC0` side path (A6), the
+selected-character 20-pass timer `$8D20` (A2), the third caller `$7E5A`
+(A2), the `$4AA4` clear on hull breach (E5). Two stale-latch cases are marked
+`[?]` in code: no victim on the surface (the ROM wounds whatever `$64A4-$64A6`
+still hold) and none in the ducting (`$4161`'s scan has no bound).
+
+**Measured** (16 + 16 runs x 4000 passes, `Archive/oracle-probes/A1/delay.py`,
+`out/oracle/A1/`): passes from a walk-in to the first hold - original {20: 8,
+60: 8}, remake before {0: 23, left first: 5}, remake after {60: 24, and 2
+duct-entry decisions the detector also counts}. Idle gate
+(`Archive/oracle-probes/gate.py`, `out/oracle/gate/`): before, 2 of 7 metrics
+outside the original's spread; after, 3 (surface-alone time 0.28 vs 0.42,
+duct-under-crew 0.060 vs 0.005, room changes 6.87 vs 7.97). Those belong to
+the remaining A boxes; A14 is the gate for them.
+
+Knock-on: every seeded game reroutes. `tools/winnability_sweep.py` over 16
+seeds: ORIGINAL 11 -> 12 won, UPDATED with the breach gates 4 -> 3 (seeds 0,
+2, 13), turn-based UPDATED at ap=5 5 -> 3 (seeds 11, 12, 14); the two pinned
+tests in `tests/test_winnability.py` moved to seeds 0 and 11. UPDATED stays
+below DEC-044's 30-60% band - box Z3, the owner's call.
+`tests/test_remake_android.py` now raises `$6562` through
+`Alien.attack_sequence` instead of the old one-pass cue.
+
+## DISC-331 - killing the selected character ends that pass early, through `draw_map_enter_loop`
+
+**Found:** 2026-12-09, by the new per-recording tap cross-check in
+`tools/oracle/alien_oracle.py` (pass heads against pass ends).
+
+**What the original does.** A pass normally ends at `$71AC JMP main_loop`,
+after `char_pump` (`$71A3`), `mainloop_sub_5684` (`$71A6`) and
+`mainloop_sub_5a26` (`$71A9`). In run k=6 (walking.vsf), pass 603 instead
+went `$71A0`, `$71A3`, then `$8408 JMP draw_map_enter_loop` (`$7080`
+`stop_active_play`, `$7083` `set_flag_64ba`, the panel redraw) and
+`$7109 SEI / LDX #$32 / TXS / CLI / $710E JMP main_loop`: the stack is reset
+and `$5684` and `$5A26` do not run that pass. The cells show why: on that pass
+the Alien's encounter dropped DALLAS - the selected character, `$64FB` = 1 -
+from health 2 to 1, `alien_death_effects` stowed him (`$7935,1` = `$BB`) and
+cleared `$64A3`, and `$64FB` went to 0 (`$83F0-$83FD`, which also clears
+`$64BE`/`$64BD` and sets `$700A` = 1).
+
+**Why it matters.** `mainloop_sub_5684` holds the engine-fire counter
+(`INC $64CE`, box T4): a pass ended this way does not count. The remake has no
+equivalent of the early end. Open, for box T4 and the endings boxes: which
+other `$83EC`-style panel resets end a pass early, and whether the remake's
+fire phase drifts by one per such pass.
+
+**Evidence:** `out/infra/crosscheck_k6.txt` (`pass_ends` 999 + `reentries` 1
+for 1000 heads); `out/oracle/orig_*_k6_p1000.json` rows 600-605.
+
+## DISC-332 - the SID reads are audio-only; VICE's dummy sound device makes D-074's and D-148's captures suspect
+
+**Found:** 2026-12-09, auditing the project against `c64-live-oracle`
+pitfall 7.
+
+**What the game reads.** Only two instructions read the SID:
+`irq_alt_handler $4E76 LDA $D41B` (OSC3, into `$D401`/`$D408` - the attack
+siren's sweep) and the title player's `$9039 LDA $D41C` (ENV3, into `$D416` -
+the filter cutoff). Both values go straight back into SID registers; no game
+state, and not the RNG (`$888F` mixes `$A2`), depends on them. So every
+gameplay recording made in VICE is unaffected.
+
+**What is suspect.** `Archive/vice-mcp/start-vice.ps1:55` starts VICE with
+`-sound -sounddev dummy`. With the dummy device reSID is idle and
+`$D41B`/`$D41C` read `$00` (measured on another game, bc games DISC-068).
+Recordings that sampled those values or the registers fed from them:
+
+* `r20_sid_verify.py` - D-074's three captures (`$D41C` = 0 and `$D416` = 0 in
+  160 samples and in 246 samples over 124 s). D-074 concluded the original has
+  no filter sweep and changed the remake's voice-3 envelope (`_Envelope`
+  restoring an interrupted state). That conclusion rests on a reading the
+  dummy device forces to zero.
+* `sample_alert_sid.py`, `capture_alert_sid.py` - D-148 ("this VICE build does
+  not implement OSC3 reads"). The likelier cause is the dummy device, not
+  VICE. D-184 and D-194 later closed the siren from the ROM bytes alone, so
+  the remake's siren does not depend on these captures; D-148's stated cause
+  is what is wrong.
+* `capture_alert_audio.py` switches to the WAV device at runtime
+  (`SoundDeviceName` = `wav`) inside a VICE that started on the dummy device.
+  Whether reSID's oscillators ran in that recording is not established.
+
+Not suspect: `p215_p211_verify.py`, `r31_side_by_side.py`, `p211_marker.py`,
+`jiffy_tick_rate.py` (they do not use `$D401`/`$D408` during the siren or
+`$D416`/`$D41C` during the title music).
+
+**Also checked (pitfall 8).** The project never patches `LDA $DC00`: the
+oracle driver feeds CIA1 port A for exactly one `$71F2` read
+(`tools/oracle/alien_input.py`). Over 2000 passes of play only the KERNAL
+keyboard scan writes `$DC00` (14 976 x `$00`, 14 976 x `$7F`); the game
+itself never does, and its `STA $DBxx,Y` colour loops stop at `$DBE7`
+(`CPY #$28`). `out/infra/dc00_writers.json`.
+
+**Action:** none yet. Re-recording D-074's and D-148's captures needs VICE
+started with `-sounddev wav -soundarg <file>` and a fresh x64sc per
+recording; that waits for the owner (todo.md, "Oracle infrastructure").
+
+## DISC-333 - meeting the selected character gives the Alien a 20-pass timer
+
+**Found:** 2026-12-08 by the oracle investigation (`begin-active-seq-timer-20`;
+the refuted `timer20-is-8d20-not-hunt`, `selected-char-timer-20` and
+`selected-character-sets-alien-timer-20` said the same thing in other words);
+fixed 2026-12-09.
+
+**What the original does.** When `reset_attack_state $8C80` finds crew with
+the Alien (`$8CD9`/`$8CDE`), `$8CE1 CPY $64FB` compares the slot it found with
+the selected character. If it is that character - or, failing that, if the
+selected character stands in the Alien's room and duct state (`$8D26-$8D40`,
+no health test) - `begin_active_seq $8D1A` runs and `$8D20 LDA #$14 / STA
+$64EE` overwrites the timer the Alien's own turn has just loaded. So the
+attack on a selected character comes 20 passes after the meeting; anyone
+else waits for the ordinary 60. Measured (k0-15): every 20-pass reload was a
+meeting in CORRIDOR 1 with DALLAS (`$64FB` = 1). This, not the hunt latch's
+`$8A0C`, is where the unhurt Alien's "20-pass pursuit moves" of DISC-327's
+open lead came from.
+
+**Action:** `GameState.selected_crew_id` (`$64FB`) - `Menu.selected_crew`
+now writes it, and the harness seeds it; `Simulation._reset_attack_state`
+applies `$8CE1-$8D46` with `constants.ALIEN_SELECTED_MEETING_TICKS` (`$14`).
+On the pass the Alien drops the selected character the selection is cleared,
+as `$83FD` does (DISC-331). Not modelled: `reset_attack_state`'s third caller,
+`begin_item_scan $7E5A` (the player's panel), and `begin_active_seq`'s
+display side (`clear_map_colors`, `begin_active_play`).
+
+**Measured** (`Archive/oracle-probes/A1/delay.py`): walk-in to first hold -
+original {20: 8, 60: 8}; remake {20: 13, 60: 12} (was {60: 24}). Idle gate
+(`out/oracle/gate/A2.json`): 2 of 7 metrics outside the spread (surface alone
+0.31 vs 0.42, duct-under-crew 0.061 vs 0.005), down from 3.
+
+## DISC-334 - a duct choice is re-decided while crew are with the Alien (`$8C72 JMP $89B4`)
+
+**Found:** 2026-12-08 by the oracle investigation (`apply-move-redecide-8c72`);
+fixed 2026-12-09.
+
+**What the original does.** A duct entry (`$89E5`) and a crawl to the next
+duct cell (`$8AB1`) both end in `JMP alien_apply_move $8C6B`: `JSR
+find_crew_with_alien $8C49` (slot 1-7, the Alien's `$7935`, its `$6501`,
+health >= 2) and, if anyone is found, `$8C72 JMP $89B4` - the chooser runs
+again with new rolls until it leaves by an RTS (a surface route, a hold,
+emerging). `$89B4` is past the hunt-latch read and `guard_6562` (`$89B1`), so
+neither runs again. Effect: with healthy crew on the surface in its room the
+Alien cannot pick the duct; with crew in its duct cell it cannot crawl on and
+can only emerge (13-15). Rare in idle play (about 4 of 900 decisions).
+
+**Action:** `core/alien.py` - `_begin_action(ship, alien, rng, state)` reads
+the hunt latch once and loops the surface chooser (`_begin_surface_action`)
+or the duct chooser while a duct result finds crew (`_crew_with_alien`);
+`advance_alien` passes `state`. `tools/diff_chooser.py` gained a `redecide`
+grid (seven rooms x duct flag x crew on either flag x grille x 48 roll
+streams, ROM `$89B4` called in the oracle with crew poked into slot 1) and a
+`no_redecide` mutant.
+
+**Measured:** `redecide` grid 2496 cases, 0 differ (the mutant - the remake
+as it was - 627 differ); the main `chooser` grid unchanged (735, all A7 or the
+unreachable NARCISSUS state). Idle gate (`out/oracle/gate/A4.json`) unchanged:
+2 of 7 outside, as expected for a rule this rare.
+
+## DISC-335 - the hunt latch is set only by a crew hit, and it holds until a hunting move
+
+**Found:** 2026-12-08 by the oracle investigation (`hunt-latch-only-after-a-hit`,
+`hunt-latch-refuses-duct-89ce`, `hunt-latch-in-duct-8a8d`,
+`crowd-fear-is-a-repel-reward-not-crowding`; the refuted
+`crowd-fear-every-alien-action` and `aggr-4781-shared-and-crowd-sourced`
+described parts of it); fixed 2026-12-09.
+
+**What the original does.** `$64B4` has two writers. `$4CB8` sets it (with
+`$64A0` at `$4CB5`) only in the hunt roll `$4C3F-$4CC6`, reached from
+`$4987`/`$49E8` after a crew hit the Alien survives (anything but the
+harpoon) or an extinguisher use: `$4781` is rebuilt from zero - +1 for each
+attacker in the Alien's room and duct state with health >= 2, a pending ATTACK
+(`$650C,Y` = 2) and composure `$6571,Y` >= 4, +1 if the first item it holds
+(`find_room_object $45BA`, `$82E3` in order) is an extinguisher (8-11) - then
+`+ $7D45[0] >> 2`, and `rng < $4781` lands it. On success `raise_crowd_fear
+$4CE8` gives the first three crew it listed +1 composure (1-9 only),
+`stop_active_play` runs, and `$4CC6 JSR alien_ai_dispatch` decides the
+Alien's next move at once (with the latch set, `$89AF` skips `guard_6562`).
+`$8A07 LDX #$00 / $8A09 STX $64B4` clears it, only when a hunting decision on
+the grille-shut path picks a surface room other than its own (timer 20,
+`$8A0C`). In between it persists: the shut-grille chooser refuses the duct on
+15 (`$89CB/$89CE`) and re-rolls self-references (`$89FF/$8A04`); the duct
+chooser refuses to emerge on 13-15 (`$8A8D/$8A90 BNE $8A86`, past the 15
+test), so a latched Alien in the ducts cannot come out; `$8ADC LDA $64A0`
+keeps the encounter gate shut while provoked.
+
+**What the remake did.** It rolled the latch on every grille-shut decision
+from an `aggression` that grew with the Alien's wounds, cleared it on every
+pass, set it at the moment the ROM clears it, never read it in the ducts or on
+the duct roll, had no hunt roll after an attack, and ran `raise_crowd_fear`
+as a crowding bonus on every Alien turn.
+
+**Action:** `core/alien.py` - `Alien.hunting` is the persistent `$64B4`,
+`Alien.provoked` is `$64A0`; `_roll_hunt` is gone; the choosers read the latch
+(`$89CB`, `$89F7`, `$8A8D`) and only `$8A09` clears it; `begin_alien_action`
+is the public name of the chooser. `core/sim/orders.py` - `_hunt_roll` after
+a surviving hit or an extinguisher use, with `raise_crowd_fear` and the
+immediate dispatch. `core/sim/__init__.py` - no crowding bonus per turn.
+Not modelled: `$64A0`'s clear at `$8CBD` (needs `$6564`) and the `$4068` side
+path; the extinguisher's charge test (box I6) - every extinguisher ATTACK
+rolls.
+
+**Measured:** `tools/diff_chooser.py` now compares the latch after each
+decision too: the `chooser` grid went from 735 differing cases (672 of them
+these latch rules) to 63, all the unreachable NARCISSUS-grille-0 state; the
+`redecide` grid stays at 0. Idle gate unchanged (no hits in idle play).
+Winnability re-swept: ORIGINAL 12/16, UPDATED with the gates 3 -> 1 (seed 11),
+turn-based UPDATED at ap=5 3 -> 2 (seeds 6, 15); the pins moved to 11 and 6.
+UPDATED is now far under DEC-044's band - box Z3, the owner's call.
+
+## DISC-336 - the Alien corrodes the room it lingers in, in the same pass; the rate is the ROM's 1.0
+
+**Found:** 2026-12-08 by the oracle investigation
+(`alien-corrode-one-action-late-wrong-room`, `alien-corrode-rate-is-1-not-0p71`,
+`alien-corrode-rate-is-1`); fixed 2026-12-09.
+
+**What the original does.** In one `alien_tick` pass: `$8AE6 STY $6563`
+clears the flag, `$8AFE`/`$8B03-$8B13` raise it when the Alien is on the
+surface and its target is the room it stands in, the crossing `$8B5D` runs,
+and `JMP alien_ai_dispatch` reaches `$89B1 JSR guard_6562` - `$6562` clear,
+`$6501` clear (after the crossing), `$6563` set - and `$8ED0 INC $653F,X` with
+X = `$7935`. No counter, no RNG; a set hunt latch skips the guard (`$89AC`).
+Measured: 105 of 105 INCs in the same pass as `$8B13`, on that room.
+
+**What the remake did.** It kept the flag and spent it at the top of the next
+action, after landing the next move: 41 of 97 corrosions hit the room it had
+just moved into. And per DISC-325/DEC-046 it scaled the rate to 0.71 to match
+a live "per surface room-change" measurement - which mixed the corrosion rule
+with the remake's own excess room changes.
+
+**Action:** `core/alien.py` `advance_alien` raises `$6563` and runs
+`guard_6562` in the same ordinary-turn pass, after the crossing and before
+the next move is chosen; `constants.ALIEN_CORRODE_RATE` = 1.0 (the accumulator
+stays, UPDATED still throttles through it). Four tests that set a room to
+exactly 20 or 99 and then advanced now pick a room the Alien is not standing
+in (or remove the Alien), since it corrodes its own room on that pass.
+
+**Measured** (gate, 16 + 16 runs, `room_damage_per_1000` added to the gate):
+original 1.42 +- 0.25, remake at 1.0 1.31 +- 0.31 (inside the spread), at 0.71
+0.86. Winnability unchanged (ORIGINAL 12/16, UPDATED gated 1/16, turn-based
+2/16). This reverses DEC-046's calibration on the evidence DEC-046 asked for;
+the owner may still prefer the old feel for UPDATED, which is untouched.
+
+## DISC-337 - Jones moves before the Alien in each pass
+
+**Found:** 2026-12-08 by the oracle investigation (`jones-runs-before-alien`);
+fixed 2026-12-09.
+
+**What the original does.** `char_pump` calls `sub_88ab_prechar` (Jones) at
+`$721E`, then `alien_tick` at `$7221`, then the crew loop at `$7224` and
+`check_deferred_move` (`$72D2`, where orders land). So Jones's veto
+(`$88BB LDA $657E / CMP $7935 / BEQ`) compares his candidate with the Alien's
+room as it stood at the top of the pass. Confirmed live: `$721E` fires before
+`$8ACE` in every pass.
+
+**Action:** `Simulation.advance` runs `_advance_jones` right after the crew
+countdowns, before orders and the Alien (it ran after both). Not changed: the
+remake's veto also requires the Alien to be alive, which `$88BB-$88C1` does
+not test - whether `$7935` still holds a room after the Alien dies is
+unmeasured.
+
+**Measured:** the original's own Jones rolls (`$8971`, 16 fresh traces)
+replayed through `_advance_jones` with the Alien's room from the top of each
+pass reproduce room, candidate and countdown on 63 984 of 63 984 passes; with
+the room after the Alien's step, 24 differ
+(`Archive/oracle-probes/jones-rng-timing/jones_replay.py`,
+`out/oracle/A10/jones_replay.txt`).
+
+## DISC-338 - a death is mourned when a witness's turn starts beside the body
+
+**Found:** 2026-12-08 by the oracle investigation
+(`witnessed-death-composure-deferred`, `mourning-is-witness-turn-gated`);
+fixed 2026-12-09. Supersedes D-059's ship-wide, at-once reading.
+
+**What the original does.** A wound that leaves a crew member below 2 health
+only sets the flag `$64A9,X` (`$4219`/`$421B` the Alien, `$53A4` the android,
+`$4A0C`/`$4A39` the explosion). The composure hit runs inside
+`init_char_turn $4784`, which runs on a character's own resolved turn
+(`$72CC`) and on selecting a character (`$777E`, `$8DED`): on the surface
+(`$47B3-$47EE`) every flagged body in the actor's room, also on the surface,
+clears its flag (`$47D4`) and costs every slot 1-7 one composure (`$47DC DEC
+$7D55,X`, floored at 0, dead slots included) - the scan carries on
+(`$47EE JMP $4827`), so two bodies cost two; in the ducts
+(`reset_kill_and_fear $59E4`) only the first flagged body in the same duct
+counts (`$5A1F RTS`). Measured: in idle play (k0-2) three crew collapse per
+run and `$47DC`/`$5A0D` never run; with an android turn, everyone lost 1 only
+at the android's next turn, 50 passes after the collapse.
+
+**What the remake did.** On the next Alien turn after any death it docked
+every living crew member, wherever they were (137 bystander -1s in the idle
+runs where the original had none).
+
+**Action:** `GameState.just_collapsed` (`$64A9`), set at the Alien's and the
+android's kills; `Simulation.char_turn_started` is `init_char_turn`'s mourning
+half, called for each character whose countdown ran out and when the panel
+selects a character. Not modelled yet: the explosion writers (`$4A0C`,
+`$4A39`, box I5).
+
+**Measured:** full suite passes; winnability re-swept (ORIGINAL 12/16, UPDATED
+gated 1 -> 3, turn-based 2 -> 3; the turn-based pin moved to seed 15). Idle
+gate unchanged (idle crew take no turns, so neither side mourns).
+
+## DISC-339 - the android acts only on its own turn: reveal re-arms 2, a hit 50, a wander 40
+
+**Found:** 2026-12-08 by the oracle investigation (`android-turn-not-rearmed`,
+`android-reveal-only-on-its-turn`, `android-never-panics`,
+`android-never-panic-wanders`, `android-obeys-move-with-alien`); fixed
+2026-12-09.
+
+**What the original does.** The android's turn comes when its countdown runs
+out: `resolve_char_move $5168 CPY $64C3` sends it to `$5265`, past the
+composure gate (`$5170`) and the panic wander (`$51DF`), so it never panics
+like crew. Revealed (`$64CC` set, `$526A`): the `$52F1` path wounds someone
+and re-arms 50 (`$53DB`, or `$53BC` when the victim is the selected
+character, which also clears `$64FB`), or `char_wander`s (re-arm 40,
+`$5221`). Unrevealed: sharing the Alien's room and duct state
+(`$5272-$5280`), a queued action (`$650C,Y` != 0: REMOVE GRILLE, ATTACK) is
+dropped at health >= 4 (`$5294`) or turns into `char_wander` below 4
+(`$5291`), while a MOVE (`$650C` = 0) is dispatched as usual (`$5287`);
+inside a duct (`$529C`) it is an ordinary dispatch; otherwise the reveal test
+runs (`$52A4-$52DA`) and a reveal re-arms 2 (`$52DE/$52E0`), so the first
+attack comes two passes later. A victim that collapses gets `$64A9` set and
+its countdown and pending action cleared (`$53A4-$53AC`).
+
+**What the remake did.** It tested the reveal every pass, re-armed nothing
+(the revealed android acted once and froze), let the android panic-wander
+like crew, teleported it on a wander, and dropped every order - MOVE included
+- when it shared the Alien's room.
+
+**Action:** `core/sim/__init__.py` - the android's turn runs only when it is
+due (`_turn_due`): revealed -> `_apply_android_attack` (re-arms 50 / 40),
+unrevealed and surfaced and not with the Alien -> `_reveal_android` (re-arms
+2); `_android_ignores_order(crew, order)` gates only queued actions and wanders
+below health 4; `_apply_panic_wander` skips the android; one `_char_wander`
+for crew and android. Constants `ANDROID_REVEAL_TICKS` (2) and
+`ANDROID_ATTACK_TICKS` (`$32`). Not modelled: `reset_alien_turn $83F0` on a
+selected victim, and whether GET/LEAVE/USE by the android bypass the gate
+(they never reach `$5265` in the ROM, and the remake now lets them through).
+
+**Measured:** suite passes; winnability unchanged (12/16, 3/16, 3/16). The
+investigation's oracle runs gave the re-arm values (50, 40, 2) directly; the
+32-pass gaps it also saw belong to the room-capacity refusal (box C6).
+
+## DISC-340 - a refused move waits 32 passes; leaving the ducts steadies, entering needs composure 2
+
+**Found:** 2026-12-08 by the oracle investigation
+(`panic-wander-ignores-room-capacity`, `duct-exit-composure-and-entry-gate`);
+fixed 2026-12-09.
+
+**What the original does.** `dispatch_char_action $7244` carries out a move
+when the countdown runs out. For a surface target, `$7271-$7286` counts slots
+1-7 standing in that room on the surface - the mover included, bodies
+included (no health test) - and at 3 or more (`$728B CPX #$03`) refuses:
+`$728F LDA #$20 / STA $64EE,Y`, no move (`$7294 JMP $72C9`). Otherwise, if the
+mover was in the ducts (`$7297 LDA $6501,Y / BNE`), `$729C ADC #$01 / $72A2
+STA $7D55,Y` - +1 composure, uncapped - and it surfaces. For a duct target,
+`$7337-$735B` refuses when another crew member with health >= 2 is already in
+the ducting there, and `$7366 LDA $6571,Y / CMP #$02 / BCS` refuses below
+effective composure 2 (both via `$728F`); the entry costs 1 only when the
+effective composure is >= 2 and the base is not 0 (`$737E-$738D`).
+`char_wander $5203` stores its rolled room in `$64E6` and sets `$64C4` = 1 on
+every wander (`$5226`), then dispatches (`$522B`); the next turn re-dispatches
+that target first (`$515B-$5165`) and re-enters the turn (`$72D2-$72DE`),
+which rolls afresh. Measured: wander gaps of 32 instead of 40 in 4 of 9 runs.
+
+**What the remake did.** A wander moved at once, always re-armed 40 and
+ignored room capacity; crossing a grille happened as soon as the order was
+given, never refused entry, gave nothing on the way out, and charged the
+entry against base composure.
+
+**Action:** `CrewMember.wander_target`/`wander_pending` (`$64E6`/`$64C4`);
+`Simulation._char_wander` dispatches through `_dispatch_wander` (room count
+`_surfaced_slots_in`, refusal `REFUSED_MOVE_TICKS` = `$20`), and
+`_redispatch_wander` runs first on each due turn; `_use_grille` lands at the
+end of the countdown, applies the exit +1 and both entry refusals. Not
+modelled: `$6509` (the slot noted when the crew member already in the
+ducting has health < 2), and the gate reads the live effective composure
+where the ROM reads `$6571` cached at the end of the last turn.
+
+**Measured:** suite passes; winnability ORIGINAL 12/16, UPDATED gated 3/16,
+turn-based 3/16 (seeds 1, 11, 15; the pin, seed 15, holds). Idle gate
+unchanged.
+
+## DISC-341 - a broken crew member's order gives way to the composure gate, and a full room makes a move wait 32
+
+**Found:** 2026-12-08 by the oracle investigation (`lowcomp-order-moves-then-wanders`,
+`crowd-wait-reload-32`, `in-duct-broken-crew-branch-missing`: each split its
+two verifiers, and in each the oracle-lens verifier reproduced it with its own
+probe, `Archive/oracle-probes/verify-*`); fixed 2026-12-09.
+
+**What the original does.** An order is carried out when the character's
+countdown runs out, through `resolve_char_move $5156`: the composure gate
+(`$5170 LDA $6571,Y / CMP #$02`) comes before `dispatch_char_action`.
+
+* On the surface, effective composure 0 (or 1 with the surfaced Alien in the
+  room, `$5252`): `char_wander` takes the turn and drops the order (`$5205`) -
+  the crew member never reaches the ordered room.
+* In the ducts (`$517A BNE $5182`): grille gone (`$8676` = 0) - climb out now
+  through the surface dispatch (`$518B-$51A5`, then the room count `$7271` and
+  `$729C` +1), order dropped, countdown 40; grille in place and composure 0 -
+  wait 40 keeping the order (`$51B0-$51BF`), which loops while it stays
+  shaken; grille in place and composure 1 - remove the grille
+  (`$51C2-$51DC` -> `sub_char_special $8749` -> `$8763`), drop the order
+  (`$8779`), countdown 0.
+* An ordered move into a room already holding 3 surfaced slots is refused
+  with `$728F LDA #$20 / STA $64EE,Y` - it is tried again 32 passes later, not
+  every pass; a duct step is refused when another crew member with health >= 2
+  is already in the ducting there (`$7337-$735B`).
+
+**Action:** `Simulation._low_composure_turn` runs where MOVE TO, REMOVE
+GRILLE and the grille crossing are carried out; MOVE TO uses the ROM's room
+count (`_surfaced_slots_in`) and `REFUSED_MOVE_TICKS`; `_apply_panic_wander`
+re-dispatches a remembered target for every due character before the
+composure gate (`$515B`). Not modelled: the `$650C` = 2 case in the ducts with
+the Alien at the same place (`[?]` in code; the order goes ahead).
+
+**Measured:** suite passes. Winnability falls, as it should if the bot's
+orders to broken crew no longer land: ORIGINAL 12 -> 7 of 16, UPDATED gated
+3/16 (seeds 0, 13, 14), turn-based 3/16 (8, 13, 14); the pins moved to 13 and
+13. Idle gate unchanged (idle crew take no turns).
+
+## DISC-342 - effective composure is computed at the start of a turn and cached; bodies in the room count
+
+**Found:** 2026-12-08/09 by the oracle investigation (box C9, and the verifier
+notes on `duct-exit-composure-and-entry-gate`); fixed 2026-12-10.
+
+**What the original does.** `init_char_turn $4784` (on a character's own
+resolved turn `$72CC`, and on selection `$777E`/`$8DED`) recomputes the
+effective composure and stores it in `$6571,Y` (`$4843`); every gate - the
+panic test `$5170`, the duct entry `$7366`, selection `$7757`, the heartbeat
+`$4E16` - reads that cached byte until the next turn. In a duct (`$47A8
+BNE`) only `reset_kill_and_fear $59E4` runs and `$6571` is left as it was.
+On the surface each other slot in the same room on the surface is mourned
+and skipped if flagged (`$64A9`, DISC-338), counts -1 if its health is below 2
+(`$47F8` - there is no alive test, so a body in the room drags you down), or
+adds its composure - 2 (`$47FE-$4808`); `$4832` adds the actor's own composure
+and `$483F BPL` floors a negative byte at 0. `$4856-$4870` add 1 when the
+actor's room is one of the tracker readings `$656E`/`$656F`.
+
+**What the remake did.** It summed live at every read, skipped dead crew, had
+no 8-bit floor and no flagged-body skip.
+
+**Action:** `CrewMember.composure_cache` (`$6571`); `char_turn_started` is
+the whole of `init_char_turn` but the tracker term (box I12);
+`effective_composure` returns the cache (the starting composure before a
+character's first turn). The harness seeds `$6571`. New differential
+`tools/diff_composure.py`: 5997 generated layouts, the original's `$4784`
+called in the oracle (trackers held at `$FF`).
+
+**Measured:** `diff_composure`: 0 of 5997 differ - `$6571`, every `$7D55`,
+every `$64A9` flag (mutant "bodies add nothing": 890 differ). Five tests that
+read `effective_composure` straight after changing composure now start the
+character's turn first. Winnability: ORIGINAL 9/16, UPDATED gated 3/16,
+turn-based 2/16 (seeds 8, 12; the pin moved to 8).
+
+## DISC-343 - given the original's own rolls, the remake now plays the idle game pass for pass; what is left is the RNG
+
+**Found:** 2026-12-10, box A14.
+
+**The replay.** `Archive/oracle-probes/A14/replay.py` hands the remake the
+original's recorded rolls in the original's order (each trace keeps every
+`rng` call: pass, caller, roll, `$A2`) and compares the cells at every main-loop
+head. With DISC-328 to DISC-342 in, 14 of 16 runs matched for all 4000 passes;
+the other two parted on a carried body, which led to the last fix:
+
+**`restore_stowed_char $59A7`.** Called only on `$6517` passes (`$72F1 LDA
+$6517 / BEQ $7308`, then `$7302`), right after `reset_attack_state`. Its
+"is the duct cell occupied" loop (`$59AE-$59BE`) counts X from 1 to 7 but
+indexes with Y (`LDA $6501,Y`, `LDA $7935,Y`); Y is what the caller left -
+measured 8 in 938 of 955 calls (16 runs, `out/oracle/A14/restore_y.json`), so
+it reads `$6509`/`$793D` and never sees the crew. The body is dropped even
+where another lies (run k6: KANE onto DALLAS). The remake checked every crew
+member and ran every pass. **Action:** `restore_stowed_char` has no
+occupancy test and runs in `Simulation.advance` step 3.75, after
+`_reset_attack_state`, on `$6517` passes only.
+
+**Result:** 16 of 16 runs, 4000 passes each, identical to the original
+(`out/oracle/A14/replay.json`).
+
+**What the gate still shows, and why.** Run on its own random numbers the
+remake stays outside the original's spread on duct-under-crew time (0.061 vs
+0.005) and, slightly, surface-alone time. The rules are not the cause - the
+replay settles that. The original's `rng $888F` is `$887E[($A2 + $6519 +
+$651A) & 15]` with a plain 0-15 ramp at `$887E`, `$651A` stepping per call:
+rolls in the same pass share `$A2` and are tied to each other, and `$A2`
+advances 7 or 8 a pass in alternation (8,7 and 7,8 are 70% of step pairs), so
+its advance over the Alien's 40/60/70-pass waits mod 16 is concentrated (top
+residue 0.20 against 0.10 for independent steps). The remake draws independent
+uniform rolls. A ROM-shaped RNG with independently drawn `$A2` steps
+(`Archive/oracle-probes/A14/rom_rng_gate.py`) brings surface-alone time
+inside the spread but not duct-under-crew; matching it would mean modelling
+the pass clock that drives `$A2` as well. That is a design choice for the
+owner (todo.md, box A14).
+
+## DISC-344 - ATTACK is carried out when its countdown runs out; only the harpoon and a surface laser damage the room; the laser wounds 2 and spends a charge
+
+**Found:** 2026-12-08 by the oracle investigation
+(`attack-resolves-on-issue-not-expiry`, `wound-room-damage-only-laser-harpoon`,
+`room-damage-only-harpoon-and-surface-laser`, `laser-two-wounds-and-charge-on-attack`,
+`laser-wounds-plus-two`, `laser-destroys-items-in-room`, `no-item-attack-notice`,
+`extinguisher-charge-on-attack`); fixed 2026-12-10.
+
+**What the original does.**
+* `$48F4-$4901` only arms ATTACK: `$64EE,Y` = `$28` + `compute_action_delay`,
+  `$650C,Y` = 2. It is carried out when the countdown runs out (`$7226-$7239`),
+  after `resolve_char_move`'s composure gate (DISC-341), through
+  `sub_char_special $8751` -> `$4911`, which checks again that the Alien is in
+  the attacker's room (`$4919`) and duct state (`$4927`) and that the attacker
+  has health >= 2 (`$4936`) - otherwise `$4921 -> $4BD7` clears the order with
+  no effect. Nothing in hand: no effect either. No second delay is added.
+* Room damage (`$653F` at the attacker's room) is written on two paths only:
+  the harpoon (`$4A87-$4A97`, +15) and the laser fired on the surface
+  (`$4AE7-$4B00`, +6); `$4A13 LDA $6501,Y / BNE` skips the harpoon's write from
+  a duct and the laser's duct path (`$4AD5-$4AE4`) has none. The prod,
+  incinerator, spanner and tracker wound without touching the room.
+* The laser (`$4AB1`) tests and spends its charge (`$4AB2 LDA $4B37,X`, `$4ACA
+  DEC`; spent: `$4B94` "EXHAUSTED"), destroys every item lying in the room
+  (`remove_room_object $4BA8`), and wounds twice (`$4B17 INC $7D45`, then
+  `$497A` INC again). The extinguisher's ATTACK spends its charge the same way.
+
+**What the remake did.** It resolved ATTACK and USE on the first pass after
+the order (and then added the delay again), checked the Alien only then, added
++6 room damage for every wounding item, gave the laser +1 and no charge on
+ATTACK, and posted "hits Alien" with nothing in hand.
+
+**Action:** `core/sim/orders.py` - ATTACK/USE wait for the countdown, take the
+composure gate, then `_resolve_attack_order` re-checks `$4911-$4936`, aborts
+with nothing in hand, spends the laser's or extinguisher's charge (one place;
+USE no longer spends the laser's again), clears the room's loose items for a
+surface laser shot, and adds room damage only for the harpoon or a surface
+laser. `ITEM_ATTACK_DAMAGE["laser_pist"]` = 2. 27 tests that queued an attack
+and advanced once now let the countdown run out first (the D-168 convention).
+
+**Measured / consequence.** Suite passes. The winnability sweep's hunter policy
+now wins ORIGINAL 0/16 (was 9), UPDATED gated 1/16 (seed 14, the new pin),
+turn-based 0/16: its crew walk in, wait out a 40-plus-pass ATTACK beside the
+Alien, and break. The rules are oracle-verified, so this is the policy's limit,
+not proof the game is unwinnable; the two bot-winnability tests are marked
+expected failures citing this entry and box Z3.
+
+## DISC-345 - every panel row but QUIT cancels; GET and LEAVE take no time; the second item goes to the spare hand; the in-hand row does nothing
+
+**Found:** 2026-12-08 by the oracle investigation (`get-leave-cost-no-time`,
+`second-hand-get-composure-and-in-hand`, `use-row9-noop-and-swap-composure`);
+fixed 2026-12-10.
+
+**What the original does.** Every fire in a crew's order panel except QUIT
+(`$7AFB CMP #$12`) runs `$7B02-$7B0A`: `$650C,Y` = 0 and `$64EE,Y` = 0, so a
+pending action and its countdown are cancelled (measured 4/4: a MOVE's 67 went
+to 0 at a GET). GET (`$85A3-$85D5`) and LEAVE (`drop_item $84FB`) then act at
+once and never touch `$64EE` (`compute_action_delay` runs only for ATTACK
+`$48FC`, MOVE `$7B6E` and REMVGRILLE `$8460`). GET into an empty hand 1
+(`$829A`) runs `scripted_event_check` code 2 (composure); into a full one the
+item goes to the spare `$829B` with no event. LEAVE drops the spare first with
+no event (`$8512-$8524`); only dropping the item in hand runs code 3. The
+swap row (`guard_829a_ff $8469`, `$4674-$4693`) runs code 2 for the new item
+in hand and code 3 for the old one. The in-hand row (9) returns at `$8417
+BEQ`: nothing beyond the cancel.
+
+**What the remake did.** It armed 64 + delay for GET and LEAVE and then added
+the delay again, put the newest item in hand with composure on every GET and
+LEAVE, swapped with no composure change, and made the in-hand row a USE (an
+attack, a tracker scan or a fire fight - none of which row 9 does).
+
+**Action:** `queue_order` arms nothing for GET, LEAVE, SELECT_ITEM and the new
+`OrderType.HOLD` (the in-hand row); GET/LEAVE follow the two-slot rules; the
+swap applies +new/-old composure. Filed as `[?]` (PV-42): the `$8478-$848B`
+net/cat-box swap special.
+
+## DISC-346 - the harpoon kills its firer and the room, and destroys their items
+
+**Found:** 2026-12-08 by the oracle investigation
+(`harpoon-kills-room-and-destroys-items`, `harpoon-kills-room-crew`); fixed
+2026-12-10.
+
+**What the original does.** `$49F2-$49F8` adds 5 to the Alien's wounds; if
+that reaches 50 (`$49FB CMP #$32`) the game ends. Otherwise: the firer's
+health goes to 0, `$64A9` is set and `relocate_object_b $4B6F` destroys what
+they hold (`$4A02-$4A10`). On the surface (`$4A13 LDA $6501,Y / BNE`), every
+slot 1-7 standing at the room's `$7935` - whatever its duct flag - goes to
+health 0 and loses its items, the flag set only for those it took from 2 or
+more (`$4A21-$4A4E`). `$4A23 CPX $457F` compares the slot index with the room
+number, so in rooms 1-7 the slot whose number is the room's survives
+(measured by the verifier's `v04_cpx_room_quirk.py`). Every item lying in the
+room is destroyed (`$4A73-$4A85`); from a duct, the items in the duct cell
+(`$4A53-$4A6E`). Then the room gate / +15 (`$4A87-$4A9C`, surface only),
+`$64A3` and `$64FB` cleared and `JMP reset_alien_turn`. No hunt roll.
+
+**What the remake did.** It added the 5 wounds and +15 to the room and
+nothing else: the harpoon was a free, reusable heavy weapon.
+
+**Action:** `OrderMixin._harpoon_backblast`. Not modelled (`[?]`, PV-43): the
+duct-fired case beyond the firer (no crew sweep there in the listing; the
+remake has no duct item locations).
+
+**Measured:** suite passes; new test pins the room-6 quirk. Winnability
+unchanged in kind (see `out/infra/winnability_after_disc346.txt`).
+
+## DISC-347 - after the revealed android strikes, the ATTACK row aims at it
+
+**Found:** 2026-12-10, box I11 (the completeness critic's "ATTACK on the
+revealed android (`$541F`)", never compared).
+
+**What the original does.** The revealed android's wound path sets `$64CD`
+(`$5345 LDA #$01 / STA $64CD`); the start of its next turn clears it (`$52F1`).
+While it is set, `$53E6-$541B` (from `$7E39`) writes "ATTACK" into the SPECIAL
+row for the selected character when that character is idle (`$64EE,Y` = 0),
+the panel is not in a submenu (`$64FC` = 0), it stands in the android's room
+and the Alien is not in the ducts (`$5414 LDA $6501`). Firing row 14 with
+`$64CD` set goes to `$541F` instead of `$48F4`: a flat countdown of `$2D` (45,
+no `compute_action_delay`) and action code 3. At expiry `sub_char_special`
+reaches `$5439`: the attacker must share the android's room (`$544B`), with
+effective composure >= 2 (`$5459`) and health >= 2 (`$5460`), and the android
+takes one wound through `alien_wound_crew $5354`; otherwise the order is
+cleared (`$5450`).
+
+**What the remake did.** Nothing: the crew could never attack the android.
+
+**Action:** `GameState.android_struck` (`$64CD`); `OrderType.ATTACK_ANDROID`
+(flat `ATTACK_ANDROID_TICKS`, resolved at expiry with the `$5439` gates); the
+panel's ATTACK row offers it. Not modelled: `$5354`'s re-arm of the attacker's
+countdown and its selected-victim branch on this path (the remake applies the
+wound and the collapse flag only).
+
+**I11's other leftovers are covered by DISC-344** (laser from a duct, laser at
+0 charges, the spanner); the laser's `$4AF6` gate is a DEC-044 question like
+I13.
+
+## DISC-348 - a quiet tracker leaves a reading; crew standing there start a turn with +1 composure
+
+**Found:** 2026-12-10, box I12 (the completeness critic's item 5).
+
+**What the original does.** On every `$6517` pass, after `reset_attack_state`
+(`$72F9`), `check_6562 $8E32` falls into `$8E39`: it clears `$656E`/`$656F`/
+`$6570` to `$FF` and takes the two tracker instances in order (`$82E9`,
+`$82EA`). One held in hand (`resolve_char_display_loc $8D71`: location
+`$A0`+slot) either detects - `select_char_turn`, the alarm - or leaves its
+holder's location in `$656E`/`$656F` (`$8D80-$8D91`: the room, + `$80` in a
+duct). Then `find_crew_at_target_loc $48BA` (`$72FF`) calls `init_char_turn`
+for every slot 1-7 standing at a reading (`$48E8-$48EB`), and in
+`init_char_turn` a surfaced actor whose bare room equals a reading gets +1
+(`$4856-$4870`; a reading taken in a duct carries `$80` and never matches).
+
+**What the remake did.** It recomputed the alarm on any "something moved"
+pass, kept no reading, and gave nobody a turn.
+
+**Action:** `GameState.tracker_readings`; `_scan_trackers` records them and
+runs at step 3.75 with `reset_attack_state` (on `$6517` passes only, in the
+ROM's order: reset, scan, turns, body drop); `char_turn_started` adds the +1.
+Not modelled: the Jones reading `$6570` (`$8E87-$8E9F`, while `$650B` is set).
+
+**Measured:** `tools/diff_composure.py` now varies the readings (none, a room,
+a room read from a duct): 0 of 5999 cases differ from the original's `$4784`.
+
+## DISC-349 - venting the Alien is not a win; it comes back. A survived vent leaves it in the lock. The vent runs on `$6517` passes
+
+**Found:** 2026-12-08 by the oracle investigation (`airlock-vent-kill-is-not-a-win`,
+`vent-survive-no-teleport`; the rejected `vent-cadence-move-passes-only` was
+right about the cadence, as both E1/E2 verifiers noted); fixed 2026-12-10.
+
+**What the original does.** `apply_blowlock` runs at `$7305`, inside the
+`$72F1 LDA $6517 / BEQ` block - only on passes where the Alien took its turn
+or a crew countdown ran out. Past the damage gate, `alien_maybe_hide $5ADD`
+rolls: a roll below the Alien's damage runs `$5AE5 LDA #$BD / STA $7935 / STA
+$64D9 / RTS` and nothing else - no routine tests `$BD`, and the game ends only
+through `endgame_dispatch` (`$6412`, from `$4984`, `$49FF`, `$5B76`, `$5C22`,
+`$5DCE`). The Alien's timer keeps running; when it expires `alien_tick` lands
+it on its target `$64E6` and it carries on. A roll at or above its damage:
+`$5AEE JSR rng / LSR / LSR / STA $64E6` (a target in rooms 0-3), `$5AF6`
+timer 120, `$5AFB` `$6501` = 0, `$5B00 INC $7D45` - `$7935` is not written,
+so it stays in the lock (and can be vented again).
+
+**What the remake did.** Vented every pass; a kill was an immediate win
+(`ALIEN_AIRLOCKED`); a survival teleported it.
+
+**Action:** `_vent_open_airlocks` runs at step 3.75 (`$6517` passes, after
+the body drop); a vent kill sets `Alien.space_return` (its target) and
+`room_id` None; `advance_alien` lands it there when the timer runs out; a
+survival sets the target, not the room. The `$6517` block now runs whatever
+the Alien's position. `test_the_airlock_route_can_actually_be_flown` is an
+expected failure citing this entry. Open: `orders.py` still calls a weapon
+kill in an open airlock `ALIEN_AIRLOCKED` - unverified; the walk from `$BD`
+when the target is unusual is not traced.
+
+## DISC-350 - MOTHER refuses launch while the Alien is in the NARCISSUS
+
+**Found:** 2026-12-08 by the oracle investigation (`launch-refused-with-alien-aboard`); fixed 2026-12-10.
+
+`$5B95` (the launch validator, special option 5 via `$5885`) opens with `LDA
+$7935 / CMP #$22 / BEQ $5BA3`: with the Alien's location NARCISSUS - surface
+or duct, `$6501` is not read - it prints MOTHER REFUSES LAUNCH (`$5B80`)
+before any crew check. Measured by the verifier: the Alien in SHUTTLEBAY does
+not block. **Action:** `_launch_narcissus` tests it first. Suite passes.
+
+## DISC-351 - the rating's base follows the Alien's wound cell and `$64CF`; a hull breach rates 05
+
+**Found:** 2026-12-08 by the oracle investigation (`select-outcome-base-score`,
+`hull-breach-alien-damage-and-rating`); fixed 2026-12-10.
+
+**What the original does.** `hull_breach` ends `$5DB5-$5DBF` (every crew
+member's health 1), `$5DC1 LDA #$64 / STA $7D45` (the Alien's wound cell 100)
+and `$5DC6` (`$64CF` = 1). `select_outcome $60A9`: `draw_ending_survivor`
+clears `$64CF` (`$62D8`) when the android is up and not in `$22`; `$60D8 LDA
+$7D45 / CMP #$32` gives base 5 (THE ALIEN IS DEAD) at 50 wounds or more;
+otherwise `$60F9` with `$64CF` clear goes to `$611C`, 120 (THE ALIEN AND ITS
+EGGS ARE UNLEASHED, clamped to 0 at `$621D`), and with it set gives 5 unless
+the Alien launched aboard the NARCISSUS (120 again). Survivors add +4, +1 at
+health >= 4, -3 at composure 0. The ship-condition term is added only while
+`$64CF` is clear (`$6229`). Measured by the verifier: an unscuttled ending with
+the Alien at 50 wounds rated 97 (5 + 25 + 67); a hull breach rated 05.
+
+**What the remake did.** It wrote 0 to the Alien's damage on a hull breach,
+based the score on "Alien not alive" and "everyone dead", gave 0 otherwise,
+and added the ship term "on a loss" - so a breach rated 62-67, and an
+unscuttled launch 25 for what the original rates 00.
+
+**Action:** `_hull_breach` writes `HULL_BREACH_ALIEN_DAMAGE` (100);
+`scoring._ship_flag` is `$64CF` with the `$62D8` clear; `_base_score` follows
+`$60A9-$611C` (a remake kill below 50 wounds - UPDATED's lower threshold -
+still counts as dead); the ship term is gated on the flag. The scoring tests
+are rebased on these rules.
+
+## DISC-352 - before counting survivors the ending zeroes everyone left behind
+
+**Found:** 2026-12-10, box E7, by `tools/diff_rating.py` (new): 4000 generated
+endings, the original's `select_outcome $60A9` called in the oracle with
+`delay` short-cut, stopped at `$628D` once `$6411` is final.
+
+**What the original does.** `select_outcome` rewrites crew health before the
+survivor count (`$61A5-$6217`) reads it:
+* `$64CF` set and the android not still up elsewhere: `draw_ending_survivors
+  $62EA` sets health 0 for every slot 1-7 not aboard a launched NARCISSUS
+  (`$62F7-$6310`: `$7935,Y` = `$22` and `$64E3`). Crew left on a scuttled
+  ship do not survive it.
+* On the base-120 path (`$611C`, also taken when the Alien is aboard the
+  launched NARCISSUS, `$60FE-$6108`): every slot but the android's in the
+  Alien's room is zeroed, and every one at all if nothing launched
+  (`$612E-$614D`).
+
+**What the remake did.** It counted every crew member at their own health.
+First diff run (after DISC-351): 818 of 4000 endings differed.
+
+**Action:** `scoring._select_outcome` ports `$60A9-$614D` (base, ship flag,
+rewritten health) and `competence_rating` counts that health. Not changed:
+the end screen's own survivor list.
+
+**Measured:** `diff_rating`: 0 of 4000 differ (mutant "no health rewrite":
+818). `tools/diff_pool.py` now sorts differing cases by their JSON form, so
+any case shape works.
+
+## DISC-353 - catching Jones matches the original exactly (verified, no change)
+
+**Checked:** 2026-12-10, box E6 (the completeness critic's item 2).
+`Archive/oracle-probes/E6/catch.py` calls the original's `$878C` in the oracle
+for every slot 1-7, holding the net (`$10`), the cat box (`$11`) or another
+item, with every roll 0-15 scripted through the `rng` trap, and compares
+whether Jones is caught (`$6580` cleared) with `Simulation._catch_jones`:
+**0 of 336 differ** (`out/oracle/E6/catch.json`). Confirmed on the way:
+`$878E STA $657F` sets Jones's countdown to 1 on every attempt, which the
+ORIGINAL profile's CLASSIC catch mode models (`options.py`, `"jones":
+"classic"`); PATIENT stays UPDATED's documented departure (DISC-262). Not
+modelled: the box branch's `$87E7 STA $650B` (the Jones tracker reading
+`$6570`, see DISC-348).
+
+## DISC-354 - the engine fire burns on the pass its counter wraps
+
+**Found:** 2026-12-08 by the oracle investigation (`fire-burn-phase-off-by-one`); fixed 2026-12-10.
+
+`mainloop_sub_5684` (`$71A6`, once per pass) does `INC $64CE / BNE rts`, then
+walks the three fire rooms and adds a point of damage where the alarm is lit.
+New-game init zeroes `$64CE` (the `$65A9` wipe), so the burns fall on passes
+256, 512, ...; a pass that ends early through `draw_map_enter_loop` skips the
+increment (DISC-331, not modelled). The remake burned on `tick % 256 == 0`,
+i.e. on the first pass and then 257, 513, ... **Action:** `GameState.fire_counter`
+(`$64CE`), stepped each pass; the burn runs when it wraps. New test pins
+pass 256.
+
+## DISC-355 - in play the jiffy handler runs 58.85 times a second, not 60
+
+**Found:** 2026-12-08 by the oracle investigation (`jiffy-rate-58p9-in-play`); fixed 2026-12-10.
+
+The CIA period is ~16,421 cycles (60.0 Hz), but both raster-IRQ paths leave
+through `$4D89 JMP $EA7E`, the KERNAL's `LDA $DC0D / RTI`. That read
+acknowledges a timer-A underflow pending at the same moment, so the jiffy
+never reaches `$4D19`. Measured lost at `$EA7E`: 75 and 69 per 59.85 s; the
+handler runs 58.8-58.9 times a second depending on the run, so the 9-jiffy
+animation tick is ~6.54 Hz, not 6.67. **Action:** `constants.PLAY_JIFFY_HZ =
+58.85`; `ANIM_HZ` derives from it (Jones's sprite steps every 5 remake frames
+at 30 fps, not 4); `JIFFY_HZ` stays the CIA's period. Not changed: the SFX
+renderer's `IRQ_HZ` (60), whose output is pinned to SID captures that would
+need re-recording (owner's call, D-074/D-148).
+
+## DISC-356 - `delay_long` is ~3.5 s with the machine running; the front-end cards and the malfunction banner follow
+
+**Found:** 2026-12-08 by the oracle investigation (`delay-long-freezes-loop-3p5s`,
+`delay-long-wall-clock-frontend`); fixed 2026-12-10.
+
+D-172's 3,081,727 cycles (3.128 s) is the CPU-only count of `delay $561E`'s
+47-cycle body x 256 x 256. With the IRQ and VIC DMA running each call is
+longer, and how much depends on the screen. Measured in the oracle: the
+title's eight calls (`$5E8E-$5EBC`, IRQ `$4D08`, title music, 8 sprites)
+27,531,022 phi2 = 27.94 s; the opening notice's two (`$50B8/$50BB`)
+6,838,587-6,839,129 phi2 = 6.94 s; the legend's eight (reached via `start_game
+$704E JSR game_init_mode`, game IRQ) 27,567,367 phi2 = 27.98 s; one in-play
+call at `$5616` 3.495-3.497 s, during which the main loop runs no pass. The
+remake also showed the title's A at once, but `$5E8E delay_long` comes before
+`$5E91 STA $0431`: letter k lands after k calls.
+
+`draw_damage_warning` holds the malfunction banner for that one call and
+blanks row 24 at `$563E` in the same pass. The remake never cleared
+`state.malfunction`, so the banner stayed up until the next one.
+
+**Action:** `TITLE_TICKS` 220, `TITLE_LETTER_TICKS` 28 (unrounded
+`TITLE_DELAY_LONG_TICKS` 27.55), `TITLE_REVEALED_TICKS` 138 (five calls),
+`OPENING_TICKS` 55, `INTRO_LEGEND_TICKS` 221, computed from the phi2 counts;
+`title_letters_shown` is calls elapsed. A malfunction now expires with the
+row-24 hold (`NOTICE_TICKS`). Not changed: `NOTICE_TICKS` (12 ticks, 1.5 s)
+- the original freezes the world for 3.5 s, and how the remake presents that
+is the owner's call (PV-44). The DMA figures are c64oracle's VIC model; a
+VICE cross-check could move the long cards by 2-3 ticks.
+
+## DISC-357 - the hull-breach spiral is 31 passes, about 8.6 s
+
+**Found:** 2026-12-08 by the oracle investigation
+(`breach-spiral-31-passes-121-cells-per-frame`); fixed 2026-12-10.
+
+`hull_breach $5D17` blanks once (`$5D2E JSR animate_fill_row`), then runs the
+`$5D11` palette (02 08 07 01 07 08) **five** times (`$5D7D INC $5C41 / $5D83
+CMP #$05`): 31 passes. Each pass makes 1013 stores through `anim_sound_tick
+$5CEA`'s delay loop, about 0.278 s a pass; `$5D17` to `$5D8F` measures
+8.61-8.63 s. The remake drew 7 passes at a guessed 60 cells a frame (~4 s, a
+`[?]`). Also seen: `$5DAD` sends a ship whose NARCISSUS has launched (`$64E3`)
+back to `$5D5B` for more colour passes, with nothing on the path clearing the
+flag. In the remake a launch ends the game, so no breach can follow one and
+that path is not drawn.
+
+**Action:** `_BREACH_CELLS_PER_FRAME` 121, `_BREACH_REPEATS` 5; the palette
+cycles. The `[?]` is closed and the placeholder ratchet lowered.
+
+## DISC-358 - a held direction repeats at 7.83 Hz, not 7.5
+
+**Found:** 2026-12-08 by the oracle investigation
+(`joystick-repeat-frame-quantisation`); fixed 2026-12-10.
+
+`read_input $71B0` / `sub_7453` step the cursor once per pass while a
+direction is held (D-165), and a pass that moves the cursor is longer than an
+idle one because the row is redrawn (`$7520/$7530`). Measured step gaps: main
+menu (`$746A`) ~125,215 cycles = 7.87 Hz; character menu (`$7B72`)
+126,880-128,400 = 7.67-7.77 Hz; blended over the recorded runs 7.829 Hz. The
+remake rounded 30 fps / 7.886 to a whole 4 frames: 7.5 Hz. **Action:**
+`constants.JOY_REPEAT_HZ = 7.829`; the repeat counter is a fractional frame
+count that keeps its remainder, so gaps alternate 3 and 4 frames and the mean
+is 7.829 Hz. A new test holds a direction for 100 s and checks the mean.
+
+## DISC-359 - the heartbeat and tracker pings beat every divider + 1 jiffies, in play
+
+**Found:** 2026-12-10, box T6 (critic item 10), `Archive/oracle-probes/T6/heartbeat.py`
+(`out/oracle/T6/heartbeat.json`).
+
+`fear_alert $4E16` (callers `$436C`, `$7DC8`, with Y = `$64FB`) sets `$4D02`
+40/30/23/15 for composure >= 4 / 3 / 2 / else and `$64B5` = `$11`, confirmed
+by calling it in the oracle for composure 0-10. The IRQ's `$4D37 DEC $64B7 /
+BPL` reloads on the wrap *below* zero, so a beat is divider + 1 jiffies:
+measured 41.0 jiffies (0.698 s) at divider 40, and 15.75-16 at divider 15.
+The game calls `fear_alert` again by itself, so a lone `$4D02` poke reverts
+to the selected character's own rate. The jiffy rate stayed within
+58.76-59.13 Hz across the composure runs: the divider changes the heartbeat's
+tempo, not the jiffy rate (DISC-355). The tracker ping (`$4DD7 DEC $64B8 /
+BPL`, `$4D03` = `$12`) has the same shape: 19 jiffies.
+
+**What the remake did.** It rendered both pulse trains at divider / 60 s:
+0.667 s for a calm heartbeat (4.5% fast) and 0.300 s for the ping (0.323 s).
+
+**Action:** `sfx.render_pulse` uses divider + 1 at `PLAY_IRQ_HZ` (58.85,
+pinned equal to `constants.PLAY_JIFFY_HZ`); `TRACKER_PERIOD_S` follows. The
+SID captures are untouched (re-recording is the owner's call); the local
+`out/sfx_*.wav` cache, the remake's own synthesis, was re-exported.
+
+## DISC-360 - FIGHT FIRE reads the character's first held object, and only extinguishers 8-10 work
+
+**Found:** 2026-12-10, box E8 (critic item 7),
+`Archive/oracle-probes/E8/fight_fire.py`: 600 generated cases, `$5889` called
+in the oracle against `_fight_fire`. First run: 149 differed.
+
+`find_room_object $45BA`, despite its name, looks for `$A0 + slot` in the
+object-location table `$82E3`: it returns the **first object, in instance
+order, that the acting character holds**, or `$FF`. FIGHT FIRE then needs
+that index in 8-10 (`$5890 CMP #$08 / BCC`, `$5894 CMP #$0B / BCS`). So an
+extinguisher lying in the room never counts; a held one behind a
+lower-numbered held item (a prod, an incinerator, a tracker) is not found;
+and the fourth extinguisher, instance 11, can never put a fire out. The
+remake accepted any extinguisher held or on the floor.
+
+**Action:** `_fight_fire` takes the first held instance and gates it on
+`FIGHT_FIRE_FIRST_INSTANCE`..`FIGHT_FIRE_LAST_INSTANCE`; the tests now hand
+the extinguisher to the character. Re-run: 0 of 600 differ. Not changed: the
+empty-extinguisher message (`$589E`, printed from `$4B5A` to `$0798`) is
+still not shown.
+
+## DISC-361 - the room-damage read-out is `$8EEF`'s two characters; hypersleep verified
+
+**Found:** 2026-12-10, box E8 (critic item 7).
+
+**Damage read-out.** `damage_display_char $8EEF` (callers `$4B14`, `$56AB`,
+`$7E06`, `$8EEB`) writes `$070C` = '5' (`$B5`) if `$653F,X` is odd, else '0',
+and `$070B` = `$B0 + damage/2`: 5 x damage while it fits in two digits, and
+past 19 the tens digit is not clamped. It runs on through `:;<=>?` and then
+the lowercase bank's capitals. Room damage can pass 20, because the breach
+fires only at exactly 20 (`sim` compares `d == HULL_BREACH_THRESHOLD`), so a
++2 hit steps over it. The remake showed `min(99, 100 * damage // 20)`.
+**Action:** `play.damage_digits` reproduces the two characters;
+`bottom_panel_rows` takes the raw cell. Screen codes the font cannot name
+(`$40`, past `$5A`; damage 32-33 and 86+) draw as `?`.
+
+**Hypersleep, verified, no change.** `Archive/oracle-probes/E8/hypersleep.py`
+calls `$5939` for every slot, as and not as the android: the android RTSes
+untouched (`$593C CPY $64C3`); anyone else gets `$64D1,Y` = 1 and location
+`$95`, then `reset_alien_turn $83F0` clears `$64FB`. 14/14 match the remake
+(`room_id = None`, android refused, the menu drops an uncommandable
+selection). The dispatcher's composure-0 / health-below-2 gates (`$5842`,
+`$5847`) are `_can_use_specials`.
+
+**Command monitor.** `command_monitor.damage_report`, `structural_warnings`
+and `crew_status` (GAME_SPEC shapes) are never drawn; only `items_in_room` and
+`crew_with_alien` feed the menu. Nothing to compare.
+
+## DISC-362 - bodies: the duct discovery notice, and a victim's items fall where they die
+
+**Found:** 2026-12-10, box E9 (critic item 9), by reading `$7337-$735B`,
+`$595A`, `$724F`, `$42A6-$42F9`, `$4B6F`, `$4730`, `$8749-$8781`; the notice's
+glyphs checked against the game's own charset at `$2000` in the oracle (`$C9`
+is an apostrophe) and its names against `$A65E` (ten cells, space-padded).
+
+**The body notice.** A step along the ducts, or into them from a room, scans
+slots 1-7 in the destination cell (`$7337`): someone up refuses the step
+(`$728F`); someone down sets `$6509` to their slot (`$7352`), the last one
+found winning. When the panel is next drawn, `draw_corpse_notice $595A`
+caches that body against the selected character (`$64DA`/`$64DB`), clears
+`$6509`, and writes the 10-cell name at `$0770` with `$59D4` "'s body is
+here " at `$0777` (row 22, over the "also here" line): "Kane   's body is
+here". It is redrawn whenever that same character is selected, until they
+next act (`$724F CPY $64DA` clears it). The remake had only an unused
+`FEAR_BUMP_CORPSE`. **Action:** `GameState.corpse_found/corpse_viewer/
+corpse_body`, set by the duct step and the duct entry, consumed by
+`Simulation.corpse_notice`, drawn by `bottom_panel_rows(body_name=)`.
+
+**A victim's items.** After the stow test, `alien_death_effects` always runs
+`relocate_object $42AC`: everything the victim held (`$80+X`, `$A0+X` in
+`$82E3`) moves to the victim's `$7935,X`, +`$40` in a duct. A body the Alien
+has just stowed is at `$BB` (`stow_char $599E`), and `restore_stowed_char`
+moves only the body, so its items are gone for good. The remake left the
+items held by the corpse. **Action:** `alien_encounter` drops them into the
+room, or nowhere if the body was carried off or lay in a duct (the remake has
+no duct-cell item location). `relocate_object_b $4B6F` (destroy) was already
+modelled for the harpoon backblast (DISC-346).
+
+**Not done: `find_witness $4730`.** When a REMVGRILLE finishes
+(`sub_char_special $8757`: clears `$8676`, `INC $651B`) in a room other than
+the selected character's (`$876B CPY $64F7`), the first slot in that room on
+the other side of the grille (`$6501` differs) gets "<room> Grille bursts
+open" on row 23 (`$0798` / `$07A2`, text `$8BD4`). The trigger, text and place
+are traced; how long row 23 keeps it is not, so it is filed as PV-45 rather
+than given a guessed duration.
+
+## DISC-363 - a new game: the Alien starts in the ducting with a rolled first room, and Jones in CARGOPOD 2
+
+**Found:** 2026-12-10, box N3 (completeness critic item 1).
+`Archive/oracle-probes/N3/newgame.py` runs the front end's own chain in the
+oracle: F1 (`$5F3C`) = `$6598` (mislabelled `sub_beep`: it copies the
+template `$6583` to `$656E`, wipes `$64A0-$656D`, restores the charges, item
+rooms, specials and grilles), `$4303` = 1, `start_game $7013`; F3 (`$5F4B`)
+adds `sub_604f` and `$4303` = 2 (the instructions prompt `$441F` answered N).
+`delay_long`/`delay`/`prompt_and_wait` are short-cut and the run stops at the
+first `main_loop`. The wipe erases the RNG cells, so the 16 runs per mode vary
+the jiffy `$A2` (when the key was pressed). `compare.py` reads the same cells
+off the remake's fresh `Simulation` (200 seeds a mode).
+
+**Matched already:** all 20 item locations and their charges, the 34 grilles
+(room 13 has none: byte 0 in the ROM, no grille object in the remake), the
+specials table, damage and alarms clear, every crew slot's room, duct flag,
+health and composure, and the supports of the rolls: victim {1, 2, 5},
+android {1, 2, 4, 6} (SHORT: victim 2, android 4).
+
+**Two differences, fixed:**
+* **The Alien** (`sub_5049 $5049-$505F`, both modes): in the ducting
+  (`$6501` = 1) at AIRLOCK 1, `$64EE` = 10, and a first destination rolled
+  from the 16-entry `$50DC` table (18 19 20 30 14 3 4 5 9 10 11 12 22 24 20
+  25). Measured over the first 60 passes (`alien_first_passes.py`): at pass 10
+  it bursts that room's grille if one is in place and waits 40 *still at
+  AIRLOCK 1* (`$7935` is written only once the crossing succeeds, `$8B95`),
+  then emerges into the room. The remake started it on the surface with
+  nothing rolled; and on any burst it moved the Alien to the target before
+  waiting. **Action:** `spawn_alien` (ORIGINAL start) builds that state from
+  `ALIEN_OPENING_DESTS`/`ALIEN_OPENING_TICKS`; the burst path keeps the
+  Alien where it came from.
+* **Jones** (`$657D`/`$657F` from the template): room 4, CARGOPOD 2, first
+  move on pass 100. The remake used the deck's first room (LIVING QUARTERS)
+  and 40. **Action:** `JONES_START_ROOM_INDEX`, `JONES_START_TICKS`.
+
+Re-run: every fixed cell and every roll support matches in both modes. Side
+effects: tests that seat the default Alien in a room now say `in_duct =
+False`; the UPDATED winnability pin moved to seed 16 (0 of 0-15, 1 of 0-31 win
+with the gates on; box Z3), and the turn-based UPDATED sweep now passes its
+non-strict xfail.
+
+## DISC-364 - "Grille bursts open" stays on row 23 until the Alien's next turn
+
+**Found:** 2026-12-10, PV-45, `Archive/oracle-probes/PV45/witness.py`
+(`out/oracle/PV45/witness.json`). A REMVGRILLE staged to finish (`$650C,S` =
+1, `$64EE,S` = 1) for a crew member in a room with its grille in place, a
+witness in that room's ducting, and the selected character elsewhere: three
+rooms, run 60 s.
+
+`sub_char_special $8757` clears `$8676` and, the room not being `$64F7`,
+calls `find_witness $4730` once; row 23 reads "corridor 1 grille bursts open"
+(room name at `$0798`, `$8BD4` at `$07A2`) from the next frame. It stayed up
+25.1-25.2 s in every case, whether the other crew's timers were 200 or 120,
+and was blanked by `$8AF6` - the Alien's ordinary turn (`$8AE4-$8AFC` writes
+39 spaces over row 23), whose timer the probe had set to 200 passes. So the
+message lasts until the Alien next acts.
+
+**Action:** `GameState.grille_witness_room`, set when a REMVGRILLE completes
+outside the selected character's room with anyone in that room on the other
+side, cleared by `advance_alien`'s ordinary turn, and drawn on row 23 (under
+the attack banner). PV-45 closed.
+
+## DISC-365 - the delay_long banners: ORIGINAL freezes, UPDATED holds (PV-44, owner's decision)
+
+**Decided:** 2026-12-10 by the owner: "freeze (a) for the original and (b)
+for the update".
+
+Three in-play banners are shown inside a blocking `delay_long` (the full
+caller list: `$5616` malfunction warning, `$5BB3` MOTHER refuses, `$5C0C` GO
+GET JONES; `$6459` is the end screen, the rest the front end). Each holds the
+whole machine except the IRQ for 3.496 s (DISC-356), then blanks row 24 with
+no main-loop pass having run. "Fire Out" (`$58D5`) does not block.
+
+**Action:** those three raise `GameState.freeze_request`. Under ORIGINAL
+(`weapon_breach_gates` off, the preset flag `flow.py` already reads),
+`run_app` stops ticking and ignores input for `DELAY_LONG_PLAY_SECONDS`, keeps
+drawing the banner, then clears it and resumes without catching the time up.
+UPDATED keeps running. `NOTICE_TICKS` is now `round(3.496 x TICK_HZ)` = 28 (was
+12, 1.5 s), so every row-24 banner is on screen 3.5 s in both presets. Test:
+`test_original_freezes_the_game_under_a_delay_long_banner`.
+
+## DISC-366 - UPDATED, played as the preset really is: 50% for a naive hunter, 83% for a planned squad
+
+**Measured:** 2026-12-10 for box Z3, `tools/updated_tuning.py 24`
+(`out/tuning/updated_tuning.json`).
+
+Every winnability figure behind DEC-044 and the Z3 note (6/16, then 3/16,
+1/16, and 1/32 after DISC-363) came from `winnability_sweep.play`, which
+builds the game with ORIGINAL's Alien start, opening death and android and
+only switches the breach gates on. The UPDATED preset also starts the Alien in
+a random room, draws the opening death and the android from the whole crew,
+and uses the patient Jones catch. Played that way, 24 seeds a cell:
+
+| player | kill at 6 | 8 | **10 (current)** | 14 |
+|---|---|---|---|---|
+| naive hunter (each crew member arms and charges alone) | 67% | 50% | **50%** | 25% |
+| squad (arm, hunt in threes, swing only together, rotate the shaken out) | 88% | 88% | **83%** | 71% |
+
+Losses were rare (0-4 of 24); the rest were still running at the 8000-pass
+cap (~17 minutes). `UPDATED_ALIEN_CORRODE_RATE` at 1/6 or 1/3 changed nothing
+measurable. Both players read the Alien's position directly, so these are
+upper bounds for a player who knows where it is. The UPDATED pin in
+`test_winnability.py` now plays the real preset (seed 0). The choice of
+threshold is the owner's (box Z3).
+
+## DISC-367 - A14 settled: the idle Alien is inside the original's spread on its own random numbers
+
+**Measured:** 2026-12-10, `Archive/oracle-probes/A14/clock_gate.py`
+(`out/oracle/A14/clock_gate.json`), against 16 original runs re-recorded on
+the current emulator build (`d26a4c441f`; every run's rolls equal its `$888F`
+entries and its pass ends plus re-entries equal its passes).
+
+On the plain Python RNG all 8 idle metrics are now inside the original's
+spread: duct-under-crew time 0.0139 +- 0.0062 against 0.0092 +- 0.0068 (it
+was 0.061 against 0.005 when A14 was blocked, before DISC-344 and later). The
+ROM's own generator was emulated three ways - `$887E[($A2 + $6519 + $651A) &
+15]` seeded from each run's own `$6519`/`$651A`, with `$A2` stepped
+independently, by a deterministic 7.46-jiffy pass clock, or replaying each
+run's recorded `$A2` - and none does better: independent and recorded also
+pass 8/8 with duct-under-crew further off (0.028, 0.038), and the clock puts
+surface time and room damage outside. The gap was the rules, since fixed, not
+the random-number stream. No change: the remake keeps its own RNG.
+
+## DISC-368 - re-recorded on the WAV device: the title music's filter does sweep, and the siren sweeps at 0.533 s
+
+**Measured:** 2026-12-10 (owner's go-ahead; DISC-332's suspicion), a fresh
+x64sc started with `-sounddev wav` (WarpMode 0).
+
+* **D-074 re-recorded** (`Archive/vice-mcp/r20_sid_verify_wav.py`, 160
+  samples on the title): `$D416` (filter cutoff, fed from ENV3 by `$9039`)
+  takes **87 distinct values**; the dummy-device run read 0 throughout.
+  D-074's "the original has no filter sweep" was the dummy device. Against
+  the remake's own player (`r20_compare_wav.py`): melody and control registers
+  match (V1 freq hi 153/160, V2 156/160, V1 ctrl, FC lo, RES/FILT, MODE/VOL
+  160/160), and the cutoff rises and falls at the same moments, but only
+  44/160 cutoff values are exact - the remake's ENV3 runs low (154 vs 204, 39
+  vs 107). The voice-3 envelope D-074 retuned against zero readings needs
+  re-fitting to these: filed as PV-46. (The MCP's memory peek of
+  `$D41B`/`$D41C` still returns 0; the CPU's own reads are live.)
+* **D-148 re-recorded** (`sample_alert_sid.py`, 247 samples over 3 s, called
+  into `begin_active_play $4F90`): voices 1 and 2 are gated triangles, voice 3
+  an ungated sawtooth at `$0020`; voice 1's frequency-high byte ramps and
+  wraps every **0.5326 s** (5 periods, 0.525-0.548), voice 2 sitting `$40`
+  above. D-148's "VICE does not implement OSC3" was the dummy device. The
+  remake's `ALERT_PERIOD_S` is 0.5321 s: confirmed. (`capture_alert_sid.py`'s
+  PC-jump into `$4F90` does not run the routine through - voice 1 never
+  became a triangle - and is superseded by the call.)
+
+## DISC-369 - UPDATED's Alien takes 14 wounds (owner's choice)
+
+**Decided:** 2026-12-10 by the owner ("Harder: 14"), from DISC-366's table:
+at 14 wounds a naive hunter wins 25% of UPDATED games and a planned squad 71%
+(10 gave 50% and 83%). **Action:** `UPDATED_ALIEN_DAMAGE_TO_KILL` = 14; the
+UPDATED winnability pin moves to seed 5 (naive, won at pass 1204). ORIGINAL is
+untouched (50, the ROM's `CMP #$32`). Box Z3 closed.
+
+## DISC-370 - the SID envelope is now the chip's counter; the title filter sweep follows it
+
+**Found:** 2026-12-11 against DISC-368's WAV-device capture (PV-46).
+
+The title player copies ENV3 into the cutoff every call (`[C $9039]`), so
+the cutoff is voice 3's envelope. The remake's envelope was a smooth
+exponential stand-in (to 0.1% in the published decay time), which fell too
+fast after each peak (39 where the capture has 107). `_Envelope` is now the
+chip's: an 8-bit counter stepped once per rate period of phi2 cycles
+(`RATE_PERIODS`, 9..31251), linear attack, decay/release slowed by the
+divider at 93/54/26/14/6 (1, 2, 4, 8, 16, 30), and the 15-bit rate counter
+not reset on a rate change (the "ADSR delay"). Against the capture
+(`r20_compare_wav.py`, 160 samples): cutoff exact 44 -> **79**, within 2
+59 -> 106, within 8 -> 120; every other register is unchanged (153-160/160).
+
+What is left is the delay itself. Voice 3 re-gates each note right after a
+new `$D413`, so whether a note waits up to ~1.7 jiffies for the counter to
+wrap depends on the rate counter's cycle phase, which runs on from power-on.
+Without the wrap, the onsets fit and the later samples miss (57 exact).
+With it, the reverse (79). Taking either outcome per sample, 126/160 are
+within 4. No run reproduces VICE's phase note for note, so the chip rule is
+kept. The capture's VICE ran reSIDfp as an **8580** (`vice.ini SidModel=2`).
+The envelope logic is the same digital design on the 6581, but the filter
+curve is not, so D-016's filter is not re-fitted from this capture. 25 s
+render peak 0.84 -> 0.84, no clipped samples. PV-46 closed.
+
+## DISC-371 - the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off
+
+**Found:** 2026-12-11 by the owner's listen to DISC-370's render: "once every
+8 or so seconds it hard cuts the volume and then raises slowly".
+
+Voices 1 and 2 play with AD `$F0` / SR `$F0` (`$9018`-`$901D`): an 8-second
+attack to 255, sustain 255, release 0. The player re-gates each note as
+gate off at `$9135`, four stores, gate on at `$9149`, which is **26 cycles**
+apart. On the chip, release 0 (9 cycles a step) takes the counter to about
+253 in that gap, and the attack climbs back. The remake applied both writes
+at the same instant. Attack from exactly 255 wraps the counter to 0 (the
+chip does this; reSID's source records it from ENV3 samples). So every note
+after the first swell cut the voice and restarted the 8-second attack.
+VICE's own audio (`out/infra/vice_sid_title.wav`) holds a steady level
+after the first swell.
+
+**Action:** the intro's 6502 core counts NMOS cycles (`Cpu.cycles`, base
+count plus taken-branch and page-cross penalties), and `render_intro` runs
+the envelopes for the cycles between SID accesses inside each IRQ
+(`SidSynth.advance_envelopes`, taken back from the next samples so the
+stream's clock is unchanged). Voices 1 and 2 now hold at 253-255. As a side
+effect, ENV3 is read at its real cycle too: cutoff exact 79 -> **94**/160,
+within 2 106 -> 111. The full render has no clipped samples (peak 0.87).
+`out/intro.wav` and the SFX WAVs were re-rendered.
+
+## DISC-372 - the title tune repeats a 6120-jiffy cycle exactly, after a 48-jiffy lead-in
+
+**Found:** 2026-12-11 by the owner's listen: "the song appears to end
+abruptly at 1:42".
+
+The player was run on its own (`$4DB8`, `$8FFC`, then `$4D08` once a jiffy,
+as `render_intro` does) and its state was compared jiffy by jiffy. Every
+byte of RAM `$0000-$CFFF` and every SID register except the cutoff `$D416`
+is identical at jiffy **48** and jiffy **6168**, so the tune repeats a
+**6120-jiffy (102.0 s)** cycle forever. `$D416` is left out because the
+player only copies ENV3 into it each jiffy (`[C $9039]`), and the envelope's
+rate-counter phase is chip state, not player state. The first 48 jiffies (two
+24-jiffy note steps) are a lead-in that never comes back. This replaces
+D-015's note that the pitch kept drifting past one 6144-jiffy sweep with no
+exact loop point. That 6144 is not the period: the write logs 6144 jiffies
+apart differ, the logs 6120 apart match.
+
+The remake rendered 6144 jiffies (102.4 s) and looped the whole file. So a
+listen ended 24 jiffies into the second pass, and in game every repeat
+restarted the lead-in and the voices' 8-second swell, which the original
+plays once.
+
+**Action:** `write_intro` renders once and cuts `out/intro.wav` (the lead-in
+plus the first cycle) and `out/intro_loop.wav` (exactly the next 6120 jiffies,
+4,498,200 samples at 44.1 kHz). The game plays `intro.wav` once and then
+queues the loop with `loops=-1` (`_start_intro_music`). A player's own
+`intro.wav` without a loop file beside it still loops whole. The synth's
+oscillator phases do not repeat with the cycle, so the cut is placed where
+the audio one cycle later matches best, within 120 jiffies after the first
+cycle (`_best_splice`, a 64-sample window). That is still exactly one cycle,
+only started at a different point. The wrap's step is 2178/32767, inside the
+waveform's ordinary steps (median 191, 99th percentile ~8300). Before, at the
+jiffy boundary, it was 27298. `intro.wav` is 104.74 s and the loop is 102.0 s.

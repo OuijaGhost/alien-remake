@@ -14,8 +14,10 @@ recorded in DECISIONS D-015):
 - **Combined waveforms** — approximated as the minimum of the selected outputs
   (the 6581's analog bus fight is not modelled). Unused by this game's players.
 - **Ring-mod / sync** (control bits 1–2) — ignored; the game never sets them.
-- **ADSR** — the published 6581 rate tables (attack 2 ms → 8 s; decay/release
-  3× attack at the same index); linear attack, exponential decay/release.
+- **ADSR** — the chip's own: an 8-bit counter stepped every rate period of
+  phi2 cycles (``RATE_PERIODS``), linear attack, decay/release slowed by the
+  piecewise "exponential" divider, the 15-bit rate-counter wrap kept (PV-46,
+  DISC-370; was a smooth exponential stand-in).
   Re-gating resumes from the *current* level — the behaviour the intro tune's
   slow 8-second swell depends on (each note re-gates within microseconds, so
   the envelope keeps climbing across notes).
@@ -55,99 +57,153 @@ DECAY_RELEASE_MS: tuple[int, ...] = tuple(3 * t for t in ATTACK_MS)
 _IDLE, _ATTACK, _DECAY, _RELEASE = range(4)
 
 
+#: The 6581's envelope rate-counter periods in phi2 cycles, indexed by the
+#: attack / decay / release nibble (the chip's 15-bit comparator values plus
+#: one; resid's ``rate_counter_period``). One envelope step per period; the
+#: published ATTACK_MS times are these x 255 steps / 1 MHz.
+RATE_PERIODS: tuple[int, ...] = (
+    9, 32, 63, 95, 149, 220, 267, 313,
+    392, 977, 1954, 3126, 3907, 11720, 19532, 31251,
+)
+#: Decay and release slow down as the 8-bit counter falls: on reaching each
+#: level the chip divides further rate ticks by this period (the "exponential"
+#: counter, a piecewise approximation of an exponential curve).
+_EXP_PERIOD_AT: dict[int, int] = {255: 1, 93: 2, 54: 4, 26: 8, 14: 16, 6: 30, 0: 1}
+_RATE_WRAP = 0x8000  # the rate counter is 15 bits
+
+
 class _Envelope:
-    """One voice's ADSR generator; level is a float in [0, 1]."""
+    """One voice's ADSR generator, stepped as the 6581 does - **PV-46.**
 
-    def __init__(self, sample_rate: int) -> None:
-        self._fs = float(sample_rate)
-        self.level = 0.0
-        self._state = _IDLE
-        # Set by `gate_off`, cleared by the first `step()` or by `gate_on`.
-        self._glitch_state: int | None = None
-        self._sustain = 0.0
-        self._attack_step = self._step_for(ATTACK_MS[0])
-        self._decay_k = self._k_for(DECAY_RELEASE_MS[0])
-        self._release_k = self._k_for(DECAY_RELEASE_MS[0])
+    An 8-bit counter (``counter``, read back as ENV3 at ``$D41C``) moves one
+    step per rate period of phi2 cycles. Attack climbs linearly to 255; decay
+    falls to ``sustain * $11`` and release to 0, both through the exponential
+    divider of ``_EXP_PERIOD_AT``. Re-gating resumes from the current count.
+    The rate counter is never reset on a rate change, so lowering the period
+    below the running count makes it wrap at 15 bits first (the chip's "ADSR
+    delay"); the intro sweeps voice 3's decay nibble every jiffy, so this is
+    kept. The title music copies the counter into the filter cutoff
+    ([C $9039]), which is how its 87-value sweep was matched (DISC-370).
+    """
 
-    def _step_for(self, ms: int) -> float:
-        return 1.0 / (self._fs * ms / 1000.0)
+    def __init__(self, sample_rate: int, clock_hz: float = PAL_CLOCK_HZ) -> None:
+        self._cycles_per_sample = clock_hz / float(sample_rate)
+        self._cycle_frac = 0.0
+        self.counter = 0
+        self._state = _RELEASE
+        self._rate = 0
+        self._exp_counter = 0
+        self._exp_period = 1
+        self._attack = 0
+        self._decay = 0
+        self._sustain = 0
+        self._release = 0
+        self._period = RATE_PERIODS[0]
+        # Cycles already run by `advance` that the next samples must not
+        # run again, so the envelope's clock stays the stream's clock.
+        self._ahead = 0
 
-    def _k_for(self, ms: int) -> float:
-        # Per-sample decay factor: fall to 0.1% of the start in the table time
-        # (an exponential stand-in for the 6581's piecewise curve).
-        return math.exp(math.log(0.001) / (self._fs * ms / 1000.0))
+    @property
+    def level(self) -> float:
+        return self.counter / 255.0
+
+    def _set_period(self) -> None:
+        state = self._state
+        nib = (
+            self._attack if state == _ATTACK
+            else self._decay if state == _DECAY
+            else self._release
+        )
+        self._period = RATE_PERIODS[nib]
 
     def set_ad(self, value: int) -> None:
-        self._attack_step = self._step_for(ATTACK_MS[(value >> 4) & 0x0F])
-        self._decay_k = self._k_for(DECAY_RELEASE_MS[value & 0x0F])
+        self._attack = (value >> 4) & 0x0F
+        self._decay = value & 0x0F
+        self._set_period()
 
     def set_sr(self, value: int) -> None:
-        self._sustain = ((value >> 4) & 0x0F) / 15.0
-        self._release_k = self._k_for(DECAY_RELEASE_MS[value & 0x0F])
+        self._sustain = ((value >> 4) & 0x0F) * 0x11
+        self._release = value & 0x0F
+        self._set_period()
 
     def gate_on(self) -> None:
-        """Retrigger the envelope — **[C $9039] R-20 RETRACTED 2026-08-02.**
+        """Gate on: attack from the current count - **[C $9039]**.
 
-        This used to ignore a gate-off/gate-on pair that arrived with no
-        samples in between, on the strength of R-20's live reading that the
-        intro's `ENV3` (`$D41C`) and filter cutoff (`$D416`) were always zero.
-        **That reading was a sampling artefact and the suppression was the
-        cause of the "muffled, missing instrumentation" report.**
-
-        The player is explicit about what it does::
-
-            9039  LDA $D41C     ; ENV3
-            903C  STA $D416     ; -> filter cutoff, high byte
-
-        i.e. **voice 3's envelope drives the cutoff, every call** — and voice 3
-        is muted (`3OFF`) with frequency 0 precisely so it can serve as a
-        modulation source. `$D413` (its decay) is swept 0->15 continuously to
-        shape that sweep, which is the `$D413` variation P2-22 chased.
-
-        With the suppression in place voice 3 never retriggered, so ENV3 stayed
-        0, so `$D416` took **3 distinct values in 8 seconds (99% of them 0)**
-        and the filter never opened. Removing it gives **152 distinct cutoff
-        values, nonzero 48% of the time** — the sweep the tune is built on.
-
-        Both R-20's measurement and my own re-take sampled at ~0.25 s, far too
-        coarse to catch an envelope transient, and both concluded "always
-        zero". R-20's other worry — that retriggering caused runaway resonance
-        and hard clipping — was real at the time but belonged to the old filter
-        `q` mapping; a 25 s render now peaks at 27600 with **zero** clipped
-        samples.
+        R-20's "ENV3 is always zero" (which once made this ignore a same-jiffy
+        gate-off/gate-on pair) was a sampling artefact of the dummy sound
+        device; the player copies ENV3 into the filter cutoff every call
+        (``9039 LDA $D41C / 903C STA $D416``) and the WAV-device capture shows
+        that cutoff sweeping through 87 values (DISC-368).
         """
-        self._glitch_state = None
         self._state = _ATTACK
+        self._set_period()
 
     def gate_off(self) -> None:
-        # Remember what we came from, so a same-jiffy re-gate can undo this.
-        self._glitch_state = self._state
         self._state = _RELEASE
+        self._set_period()
 
-    def step(self) -> float:
-        # Any elapsed sample makes a preceding gate_off real, so a later
-        # gate_on is a genuine retrigger rather than a same-jiffy glitch.
-        self._glitch_state = None
+    def _tick(self) -> None:
+        """One rate-period expiry."""
         state = self._state
         if state == _ATTACK:
-            self.level += self._attack_step
-            if self.level >= 1.0:
-                self.level = 1.0
+            self._exp_counter = 0
+            self.counter = (self.counter + 1) & 0xFF
+            if self.counter == 0xFF:
                 self._state = _DECAY
-        elif state == _DECAY:
-            if self.level > self._sustain:
-                self.level = (
-                    self._sustain + (self.level - self._sustain) * self._decay_k
-                )
-                if self.level - self._sustain < 1e-4:
-                    self.level = self._sustain
-        elif state == _RELEASE:
-            if self.level > 0.0:
-                self.level *= self._release_k
-                if self.level < 1e-4:
-                    self.level = 0.0
-                    self._state = _IDLE
-        return self.level
+                self._set_period()
+        else:
+            self._exp_counter += 1
+            if self._exp_counter < self._exp_period:
+                return
+            self._exp_counter = 0
+            if state == _DECAY:
+                if self.counter != self._sustain and self.counter:
+                    self.counter -= 1
+            elif self.counter:
+                self.counter -= 1
+        period = _EXP_PERIOD_AT.get(self.counter)
+        if period is not None:
+            self._exp_period = period
+
+    def advance(self, cycles: int) -> None:
+        """Run ``cycles`` phi2 cycles now, ahead of the sample stream.
+
+        The intro driver calls this between SID writes made inside one IRQ,
+        so a gate-off and the gate-on 26 cycles later see the release the
+        chip runs in between (PV-46). The cycles are taken back from the
+        following samples.
+        """
+        if cycles > 0:
+            self._run(cycles)
+            self._ahead += cycles
+
+    def step(self) -> float:
+        """Advance one output sample's worth of phi2 cycles; return the level."""
+        frac = self._cycle_frac + self._cycles_per_sample
+        cycles = int(frac)
+        self._cycle_frac = frac - cycles
+        if self._ahead:
+            used = min(self._ahead, cycles)
+            self._ahead -= used
+            cycles -= used
+        if cycles:
+            self._run(cycles)
+        return self.counter / 255.0
+
+    def _run(self, cycles: int) -> None:
+        rate = self._rate
+        while cycles:
+            period = self._period
+            # Cycles until the counter next equals the period (through the
+            # 15-bit wrap if it is already past it).
+            need = period - rate if rate < period else _RATE_WRAP - rate + period
+            if need > cycles:
+                rate = (rate + cycles) % _RATE_WRAP
+                break
+            cycles -= need
+            rate = 0
+            self._tick()
+        self._rate = rate
 
 
 class _Voice:
@@ -159,7 +215,7 @@ class _Voice:
         self.freq = 0  # 16-bit frequency register
         self.pw = 0    # 12-bit pulse-width register
         self.control = 0
-        self.env = _Envelope(sample_rate)
+        self.env = _Envelope(sample_rate, clock_hz)
         self._phase = 0.0
         self._noise_phase = 0.0
         self._lfsr = 0x7FFFFF
@@ -308,10 +364,16 @@ class SidSynth:
         # under a fast-changing cutoff.
         self._q = max(0.5, 2.0 - 1.5 * (resonance / 15.0))
 
+    def advance_envelopes(self, cycles: int) -> None:
+        """Run every voice's envelope ``cycles`` phi2 cycles ahead of the
+        sample stream (see :meth:`_Envelope.advance`)."""
+        for voice in self.voices:
+            voice.env.advance(cycles)
+
     @property
     def env3(self) -> int:
         """Voice 3's envelope level as the chip's $D41C 8-bit readback."""
-        return int(self.voices[2].env.level * 255.0) & 0xFF
+        return self.voices[2].env.counter
 
     @property
     def osc3(self) -> int:

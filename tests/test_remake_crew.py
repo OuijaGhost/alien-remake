@@ -321,21 +321,19 @@ def test_injury_lengthens_the_walk_duration() -> None:
     c.wound()                                    # health 4 -> 3
 
 
-def test_crowding_raises_fear_but_a_pair_does_not() -> None:
-    # Full disassembly (D-011, raise_crowd_fear $4CE8): >=3 crew sharing a room
-    # each get more nervous per tick; fewer than that do not. D-031: the real
-    # routine also skips anyone whose fear is already 0, so this fixture seeds
-    # the trio with a starting fear to actually observe the bump.
+def test_crowding_alone_raises_nothing() -> None:
+    # **DISC-335.** `raise_crowd_fear ($4CE8)` has one caller, the hunt roll's
+    # success branch (`$4CC3`): it is the crew's reward for provoking the
+    # Alien with an attack, not a per-turn crowding effect. Three crew sharing
+    # a room with nothing happening stay as they are.
     ship = _line_ship()
     trio = {
         cid: CrewMember(cid, cid.title(), Role.CAPTAIN, "A", fear=1)
         for cid in ("a", "b", "c")
     }
-    trio["d"] = CrewMember("d", "D", Role.CAPTAIN, "B", fear=1)  # alone in B
     sim = Simulation(state=GameState(crew=trio, alien=Alien(room_id=None)), ship=ship)
     sim.advance()
-    assert all(sim.state.crew[c].fear == 1 + constants.FEAR_BUMP_CROWDED for c in "abc")
-    assert sim.state.crew["d"].fear == 1  # not crowded
+    assert all(sim.state.crew[c].fear == 1 for c in "abc")
 
 
 def test_crowding_does_not_spook_a_calm_crew_member() -> None:
@@ -352,29 +350,28 @@ def test_crowding_does_not_spook_a_calm_crew_member() -> None:
     assert all(sim.state.crew[c].fear == 0 for c in "abc")
 
 
-def test_a_crew_death_lowers_everyones_composure_once() -> None:
-    """D-059 [C $47DC/$5A0D]: a death fires a one-shot `DEC $7D55,X` looped
-    over **every** crew slot — ship-wide, not room-local, and once per death
-    rather than per tick. (The old test asserted a per-tick +1 for sharing a
-    room with a corpse, which had the direction *and* the scope wrong.)"""
+def test_a_crew_death_is_mourned_when_a_witness_turn_starts() -> None:
+    """**[C $47B3-$47EE] DISC-338** (replaces D-059's ship-wide reading). The
+    kill only sets `$64A9,X`; the `DEC $7D55,X` over every slot 1-7 (floored
+    at 0, dead slots too) waits until a character's turn starts in the same
+    room and duct state as the body, and fires once per body."""
     ship = _line_ship()
     crew = {
         "a": CrewMember("a", "A", Role.CAPTAIN, "A", fear=5),
         "b": CrewMember("b", "B", Role.CAPTAIN, "D", fear=5),   # far away
         "doomed": CrewMember("doomed", "D", Role.CAPTAIN, "A", fear=5),
     }
-    sim = Simulation(
-        state=GameState(crew=crew, alien=Alien(room_id=None)), ship=ship
-    )
+    sim = Simulation(state=GameState(crew=crew, alien=Alien(room_id=None)), ship=ship)
+    crew["doomed"].alive = False
+    sim.state.just_collapsed.add("doomed")       # $4219
     sim.advance()
-    before = (crew["a"].fear, crew["b"].fear)
-    crew["doomed"].alive = False          # someone dies
-    sim.advance()
-    assert crew["a"].fear == before[0] - 1
-    assert crew["b"].fear == before[1] - 1, "the hit is ship-wide, not room-local"
-    steady = (crew["a"].fear, crew["b"].fear)
-    sim.advance()
-    assert (crew["a"].fear, crew["b"].fear) == steady, "must fire once, not per tick"
+    assert (crew["a"].fear, crew["b"].fear) == (5, 5), "nobody's turn yet"
+    sim.char_turn_started("b")                   # b is elsewhere: no witness
+    assert (crew["a"].fear, crew["b"].fear) == (5, 5)
+    sim.char_turn_started("a")                   # a's turn starts beside the body
+    assert (crew["a"].fear, crew["b"].fear, crew["doomed"].fear) == (4, 4, 4)
+    sim.char_turn_started("a")
+    assert crew["a"].fear == 4, "the flag is consumed: once per body"
 
 
 def _retired_test_corpse_in_the_room_raises_fear() -> None:
@@ -811,8 +808,10 @@ def test_crew_are_in_duct_only_when_they_take_a_decoded_duct_exit() -> None:
     sim._apply_order(Order(ripley.id, OrderType.MOVE_TO, vent))
     assert ripley.in_duct is False, "an ordinary MOVE TO must never vent them"
 
-    # Crossing the grille does put them inside, at the same location.
+    # Crossing the grille does put them inside, at the same location. It is a
+    # move too (DISC-340): it lands when the countdown has run out.
     ripley.room_id = "airlock_1"
+    ripley.step_timer = 0
     sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE))
     assert ripley.in_duct is True and ripley.room_id == "airlock_1"
 
@@ -851,26 +850,26 @@ def test_effective_composure_adds_the_companion_support_term() -> None:
     sim = Simulation(state=state, ship=ship, rng=random.Random(0))
 
     # Alone: effective == base (no companions, $4781 stays 0).
-    assert sim.effective_composure(lone) == 2
+    assert _eff(sim, lone) == 2
 
     # A calm companion (base 5) contributes 5 - 2 = +3.
     calm = CrewMember("parker", "Parker", Role.CHIEF_ENGINEER, room)
     calm.fear = 5
     sim.state.crew["parker"] = calm
-    assert sim.effective_composure(lone) == 2 + 3
+    assert _eff(sim, lone) == 2 + 3
 
     # A shaky one (base 1) contributes 1 - 2 = -1.
     calm.fear = 1
-    assert sim.effective_composure(lone) == 2 - 1
+    assert _eff(sim, lone) == 2 - 1
 
     # A collapsed one costs a flat 1, whatever their composure ($47F8).
     calm.fear = 9
     calm.health = 1
-    assert sim.effective_composure(lone) == 2 - 1
+    assert _eff(sim, lone) == 2 - 1
 
     # Never negative ($483F BPL / LDA #$00).
     lone.fear = 0
-    assert sim.effective_composure(lone) == 0
+    assert _eff(sim, lone) == 0
 
 
 def test_companion_support_needs_the_same_room_and_the_surface() -> None:
@@ -890,18 +889,18 @@ def test_companion_support_needs_the_same_room_and_the_surface() -> None:
         crew={"ripley": subject, "parker": mate}, alien=Alien(room_id=None)
     )
     sim = Simulation(state=state, ship=ship, rng=random.Random(0))
-    assert sim.effective_composure(subject) == 6   # 2 + 4
+    assert _eff(sim, subject) == 6   # 2 + 4
 
     mate.in_duct = True                            # $47C8: not on the surface
-    assert sim.effective_composure(subject) == 2
+    assert _eff(sim, subject) == 2
     mate.in_duct = False
 
     mate.room_id = "cryo_vault"                    # $47C0: a different room
-    assert sim.effective_composure(subject) == 2
+    assert _eff(sim, subject) == 2
     mate.room_id = room
 
     subject.in_duct = True                         # $47A8: the scan is skipped
-    assert sim.effective_composure(subject) == 2
+    assert _eff(sim, subject) == 2
 
 
 def test_company_keeps_a_shaky_crew_member_out_of_panic() -> None:
@@ -932,7 +931,8 @@ def test_company_keeps_a_shaky_crew_member_out_of_panic() -> None:
         crew={"ripley": shaky2, "dallas": steady}, alien=Alien(room_id=start)
     )
     sim2 = Simulation(state=state2, ship=ship, rng=random.Random(7))
-    assert sim2.effective_composure(shaky2) >= constants.PANIC_WANDER_MAX_COMPOSURE
+    # DISC-342: the panic gate reads $6571 as cached on the last turn.
+    assert _eff(sim2, shaky2) >= constants.PANIC_WANDER_MAX_COMPOSURE
     for _ in range(50):
         sim2._due = sim2._pump_characters()
         sim2._due = sim2._pump_characters()
@@ -1078,3 +1078,129 @@ def test_an_idle_character_never_takes_a_turn() -> None:
     # ...and it stays that way: idling is not a countdown that keeps expiring.
     for _ in range(20):
         assert "ripley" not in sim._pump_characters()
+
+
+def test_a_wander_into_a_full_room_is_refused_and_retried() -> None:
+    """**[C $7271-$728F, $515B] DISC-340.** A room already holding three
+    surfaced slots refuses the move (32 passes); the target is remembered and
+    re-dispatched first on the next turn."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    for c in sim.state.crew.values():
+        c.room_id = "computer"
+    crew = [c for c in sim.state.crew.values()][:4]
+    mover, others = crew[0], crew[1:]
+    mover.room_id, mover.in_duct = "corridor_1", False
+    for c in others:
+        c.room_id, c.in_duct = "mess", False
+    mover.wander_target, mover.wander_pending = "mess", True
+    sim._redispatch_wander(mover)
+    assert mover.room_id == "corridor_1" and mover.step_timer == constants.REFUSED_MOVE_TICKS
+    assert not mover.wander_pending
+    others[0].room_id = "computer"                    # room frees up
+    mover.wander_pending = True
+    sim._redispatch_wander(mover)
+    assert mover.room_id == "mess"
+
+
+def test_leaving_the_ducts_steadies_and_a_shaken_crewman_cannot_enter() -> None:
+    """**[C $729C-$72A2, $7366] DISC-340.** Coming out of the ducts gives +1
+    composure; going in is refused (32 passes) below effective composure 2."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    for c in sim.state.crew.values():
+        c.room_id = "computer"
+    ripley = sim.state.crew["ripley"]
+    ripley.room_id = "airlock_1"
+    grille = next(g for g in sim.ship.grilles if g.room_id == "airlock_1")
+    grille.is_open = True
+
+    ripley.in_duct, ripley.fear, ripley.step_timer = True, 3, 0
+    assert sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE)) is OrderOutcome.COMPLETED
+    assert not ripley.in_duct and ripley.fear == 4
+
+    # Effective composure 1 reaches `dispatch_char_action`, which refuses
+    # the entry at `$7366`; composure 0 would wander first (DISC-341).
+    ripley.fear, ripley.step_timer = 1, 0
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "mess"         # not with her (`$5252` would wander)
+    assert sim.effective_composure(ripley) == 1
+    out = sim._apply_order(Order(ripley.id, OrderType.USE_GRILLE))
+    assert out is OrderOutcome.IN_TRANSIT and not ripley.in_duct
+    assert ripley.step_timer == constants.REFUSED_MOVE_TICKS
+
+
+def _eff(sim: Simulation, crew: CrewMember) -> int:
+    """Start the character's turn, then read `$6571` (DISC-342: the value is
+    cached by `init_char_turn`, not summed live)."""
+    sim.char_turn_started(crew.id)
+    return sim.effective_composure(crew)
+
+
+
+def test_stepping_onto_a_body_in_the_ducts_raises_the_notice() -> None:
+    """**[C $7337-$7352, $595A, $724F] DISC-362.** A duct step into a cell
+    where an incapacitated crew member lies sets `$6509`; the panel caches it
+    for the selected character and shows it again only for them, until they
+    next act."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "mess"
+    for c in sim.state.crew.values():
+        c.room_id, c.in_duct = "computer", False
+    ripley, kane = sim.state.crew["ripley"], sim.state.crew["kane"]
+    here = "airlock_1"
+    there = next(r for r in sim.ship.duct_exits(here).values() if r != here)
+    ripley.room_id, ripley.in_duct, ripley.fear, ripley.step_timer = here, True, 8, 0
+    kane.room_id, kane.in_duct, kane.health = there, True, 1
+    sim.char_turn_started(ripley.id)
+    sim._apply_order(Order(ripley.id, OrderType.MOVE_TO, target=there))
+    assert ripley.room_id == there
+    assert sim.state.corpse_found == kane.id
+
+    assert sim.corpse_notice("dallas") == kane.id        # cached for Dallas
+    assert sim.state.corpse_found is None
+    assert sim.corpse_notice("ash") is None              # not for anyone else
+    assert sim.corpse_notice("dallas") == kane.id        # and again for him
+
+    from alien_remake.render.play import bottom_panel_rows
+    rows = bottom_panel_rows("Duct", 0, "Dallas", "O.K.", "confident", [],
+                             body_name="Kane")
+    assert rows[22 - 18].startswith("Kane   's body is here ")
+
+
+
+def test_a_grille_removed_out_of_sight_is_seen_from_the_other_side() -> None:
+    """**[C $8757-$8776, $4730, $8AF6] DISC-364.** Measured in the oracle: the
+    message shows at once and stays until the Alien's next ordinary turn."""
+    import random
+
+    from alien_remake.core.sim import Simulation as _Sim
+
+    sim = _Sim(rng=random.Random(5))
+    for c in sim.state.crew.values():
+        c.room_id, c.in_duct, c.step_timer, c.fear = "mess", False, 0, 8
+    room = next(g.room_id for g in sim.ship.grilles if not g.is_open
+                and g.room_id != "mess")
+    parker, ash = sim.state.crew["parker"], sim.state.crew["ash"]
+    parker.room_id = ash.room_id = room
+    ash.in_duct = True
+    sim.state.selected_crew_id = "dallas"              # in the mess
+    sim.char_turn_started(parker.id)
+    sim._apply_order(Order(parker.id, OrderType.REMOVE_GRILL))
+    assert sim.state.grille_witness_room == room
+    assert sim.state.alien is not None
+    sim.state.alien.timer = 1
+    sim.state.alien.room_id, sim.state.alien.in_duct = "narcissus", False
+    sim.advance()
+    assert sim.state.grille_witness_room is None

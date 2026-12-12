@@ -481,7 +481,7 @@ def crew_entries(sim: Simulation, crew_id: str) -> list[MenuEntry]:
                 # brings it to hand instead of using it, which is the swap.
                 order=Order(
                     crew_id,
-                    OrderType.USE if active else OrderType.SELECT_ITEM,
+                    OrderType.HOLD if active else OrderType.SELECT_ITEM,
                     None if active else item_id,
                 ),
             )
@@ -626,13 +626,27 @@ def _special_entries(sim: Simulation, crew_id: str) -> list[MenuEntry]:
     # `crew_with_alien(state) == crew_id`, computed above; see that call for the
     # three tests the ROM's scan applies.
     # Derivation: DISCOVERIES DISC-246, D-132, D-169.
-    if attacking_here:
+    # **[C $53E6-$541B, $844C] DISC-347 - ATTACK on the android.** While
+    # `$64CD` is set (the revealed android has just struck), an idle selected
+    # crew member in the android's room gets the ATTACK row - aimed at the
+    # android (`$8451 JMP $541F`) - provided the Alien is not in the ducts
+    # (`$5414 LDA $6501`).
+    android = sim.state.crew.get(sim.state.android_id or "")
+    crew_here = sim.state.crew.get(crew_id)
+    alien_ok = sim.state.alien is None or not sim.state.alien.in_duct
+    attack_android = bool(
+        sim.state.android_struck and android is not None and crew_here is not None
+        and crew_here.step_timer == 0 and android.room_id == crew_here.room_id
+        and alien_ok
+    )
+    if attacking_here or attack_android:
         out.append(
             MenuEntry(
                 "Attack",
                 MenuCategory.SPECIAL,
                 selectable=True,
-                order=Order(crew_id, OrderType.ATTACK),
+                order=Order(crew_id, OrderType.ATTACK_ANDROID
+                            if sim.state.android_struck else OrderType.ATTACK),
             )
         )
     # Airlock blow/seal — **CORRECTED (D-037, 2026-07-24 de-invention audit),
@@ -863,7 +877,8 @@ class MenuController:
 
     def __init__(self, sim: Simulation) -> None:
         self.sim = sim
-        self.selected_crew: str | None = None
+        self._selected_crew: str | None = None
+        self.selected_crew = None
         self.cursor = 0  # index into the current menu's *selectable* entries
         # INDICATE LOCATION state (D-022): whether the room-name list is open,
         # and which room is currently indicated (highlighted on the map). The
@@ -907,6 +922,21 @@ class MenuController:
         #: cleared) by `PygameRenderer.poll_skip_turn()` alongside the `K`
         #: key's own flag - two ways to ask for the same thing.
         self.skip_turn_requested = False
+
+    @property
+    def selected_crew(self) -> str | None:
+        """The selected character (`$64FB`)."""
+        return self._selected_crew
+
+    @selected_crew.setter
+    def selected_crew(self, crew_id: str | None) -> None:
+        # DISC-333: `$64FB` is read by the game rules too (`$8CE1`), so the
+        # simulation keeps its own copy of the selection.
+        self._selected_crew = crew_id
+        self.sim.state.selected_crew_id = crew_id
+        if crew_id is not None:
+            # [C $777E] selecting a character runs `init_char_turn` (DISC-338).
+            self.sim.char_turn_started(crew_id)
 
     def entries(self) -> list[MenuEntry]:
         """The current panel's full entry list (headers + selectables)."""

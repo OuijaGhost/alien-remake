@@ -163,6 +163,7 @@ def test_the_revealed_android_flees_a_surfaced_alien_instead_of_attacking() -> N
     sim.state.android_revealed = True
     assert sim.state.alien is not None
     sim.state.alien.room_id = android.room_id
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     sim.state.alien.in_duct = False
     target.fear = 4
     before = target.health
@@ -230,6 +231,7 @@ def _with_alien(seed: int = 3):
     android.alive, android.health, android.in_duct = True, 5, False
     assert sim.state.alien is not None
     sim.state.alien.room_id = android.room_id
+    sim.state.alien.in_duct = False          # DISC-363: it starts in the ducts
     return sim, android
 
 
@@ -255,11 +257,31 @@ def test_android_obeys_normally_when_the_alien_is_elsewhere() -> None:
 
 
 def test_a_hurt_android_panics_instead_of_stonewalling() -> None:
-    """[C $528A/$528F] Below health 4 the ROM goes to `char_wander`, so the
-    silent-drop path does not apply."""
+    """[C $528A/$5291] Below health 4 a queued action sends the android to
+    `char_wander` (DISC-339): the order is not carried out, and the wander
+    drops it and re-arms the 40-pass countdown."""
+    from alien_remake.core.orders import Order, OrderType
+
     sim, android = _with_alien()
     android.health = constants.ANDROID_OBEY_MIN_HEALTH - 1
-    assert not sim._android_ignores_order(android)
+    order = Order(android.id, OrderType.ATTACK, None)
+    sim._orders.append(order)
+    assert sim._android_ignores_order(android, order)
+    # 40 (`$5221`), or 32 if the rolled room is full (`$728F`, DISC-340).
+    assert android.step_timer in (
+        constants.PANIC_WANDER_TICKS, constants.REFUSED_MOVE_TICKS)
+    assert android.wander_pending, "`$64C4` = 1 on every wander"
+    assert all(o.crew_id != android.id for o in sim._orders)
+
+
+def test_a_move_order_is_obeyed_with_the_alien_there() -> None:
+    """[C $5282] DISC-339: a MOVE leaves `$650C` = 0 and is dispatched, so the
+    unrevealed android in the Alien's room still walks where it is told."""
+    from alien_remake.core.orders import Order, OrderType
+
+    sim, android = _with_alien()
+    order = Order(android.id, OrderType.MOVE_TO, "mess")
+    assert not sim._android_ignores_order(android, order)
 
 
 def test_ordinary_crew_are_never_ignored() -> None:
@@ -523,9 +545,59 @@ def test_the_android_does_not_attack_during_an_attack_sequence() -> None:
     # $5309: with the latch up it wanders instead, and nobody is hurt.
     sim = staged()
     before = sim.state.crew["ripley"].health
-    sim.state.sound_cues.append(SoundCue(ATTACK_ALERT, crew_id="ripley"))
+    # DISC-330: `$6562` is `Alien.attack_sequence`, raised by
+    # `reset_attack_state` for the whole episode (no longer the one-pass cue).
+    assert sim.state.alien is not None
+    sim.state.alien.attack_sequence = True
     assert sim._attack_sequence_active()
     start = sim.state.crew["ash"].room_id
     sim._apply_android_attack()
     assert sim.state.crew["ripley"].health == before, "no attack while $6562 is up"
     assert sim.state.crew["ash"].room_id != start, "char_wander moves it instead"
+
+
+def test_the_revealed_android_rearms_50_after_a_hit_and_2_on_reveal() -> None:
+    """**[C $52DE/$53DB] DISC-339.** The reveal re-arms the android's countdown
+    to 2 (its first attack two passes later) and each hit re-arms it to 50;
+    the remake used to leave it at 0, so it acted once and froze."""
+    sim, android = _with_alien(seed=9)
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "computer"           # not with the android
+    victim = next(c for c in sim.state.crew.values()
+                  if c.alive and c.id != android.id)
+    victim.room_id, victim.in_duct = android.room_id, False
+    victim.health, victim.fear = 6, 4
+    sim.state.alien.damage = constants.ANDROID_REVEAL_ALIEN_DAMAGE
+    sim._reveal_android()
+    assert sim.state.android_revealed
+    assert android.step_timer == constants.ANDROID_REVEAL_TICKS
+    android.step_timer = 0
+    sim._apply_android_attack()
+    assert victim.health == 5
+    assert android.step_timer == constants.ANDROID_ATTACK_TICKS
+
+
+def test_after_the_android_strikes_the_attack_row_aims_at_it() -> None:
+    """**[C $53E6-$541F, $5439] DISC-347.** Once the revealed android has
+    wounded someone (`$64CD`), the ATTACK row targets the android: a flat 45
+    passes, then one wound if the attacker still shares its room."""
+    from alien_remake.core.menu import crew_entries
+    from alien_remake.core.orders import OrderType
+
+    sim, android = _with_alien(seed=9)
+    assert sim.state.alien is not None
+    sim.state.alien.room_id = "computer"
+    sim.state.android_revealed = True
+    sim.state.android_struck = True
+    fighter = next(c for c in sim.state.crew.values()
+                   if c.alive and c.id != android.id)
+    fighter.room_id, fighter.in_duct, fighter.step_timer = android.room_id, False, 0
+    fighter.health, fighter.fear = 6, 5
+    entry = next(e for e in crew_entries(sim, fighter.id) if e.label == "Attack")
+    assert entry.order is not None and entry.order.type is OrderType.ATTACK_ANDROID
+    sim.queue_order(entry.order)
+    assert fighter.step_timer == constants.ATTACK_ANDROID_TICKS
+    fighter.step_timer = 0
+    before = android.health
+    sim._apply_order(entry.order)
+    assert android.health == before - 1

@@ -37,6 +37,7 @@ from collections import deque
 from .. import constants, gamedata_snapshot
 from ..alien import (
     JONES_ROLL_SIDES,
+    Alien,
     add_room_damage,
     advance_alien,
     jones_dest,
@@ -171,13 +172,24 @@ class Simulation(OrderMixin, SpecialsMixin):
         # Place Jones the cat unless the caller already staged it — round-
         # robin like the crew, on the same starting deck (GAME_SPEC §9).
         if self.state.jones_room_id is None and not self.state.jones_caught:
-            rooms = self.ship.rooms_on(self.state.deck)
-            self.state.jones_room_id = rooms[0].id if rooms else None
+            # **[C $6598/$6583] DISC-363** - the new-game template's `$657D`.
+            from ..gamedata_snapshot import ROOM_SLUGS as _SLUGS
+
+            start = _SLUGS[constants.JONES_START_ROOM_INDEX]
+            if start in self.ship.rooms:
+                self.state.jones_room_id = start
+            else:                       # synthetic test maps
+                rooms = self.ship.rooms_on(self.state.deck)
+                self.state.jones_room_id = rooms[0].id if rooms else None
         # Structured PCS orders, queued and consumed on tick boundaries.
         self._orders: deque[Order] = deque()
+        #: The orders being resolved this pass (`$650C,Y` for the hunt roll).
+        self._orders_in_flight: list[Order] = []
         # Jones's walk countdown (he moves on the shared timer
         # engine — slot 8 of the game's character arrays — not by coin-flip).
-        self._jones_timer = constants.JONES_MOVE_TICKS   # D-153 ($88B6)
+        # D-153 ($88B6) reloads 40; the first count is the template's 100
+        # (`$657F`, DISC-363).
+        self._jones_timer = constants.JONES_START_TICKS
         #: $657E — the destination picked one move AHEAD (D-156).
         self._jones_next: str | None = None
         # **[C $64EE] P5-6 — characters act on TURNS, not on every tick.**
@@ -195,13 +207,6 @@ class Simulation(OrderMixin, SpecialsMixin):
         # Per-tick record of what happened to each processed order (for the
         # Command Monitor UI and tests). Reset every advance().
         self.last_outcomes: list[tuple[Order, OrderOutcome]] = []
-        # D-059: crew whose death has already applied the ship-wide composure
-        # hit (`$47DC`/`$5A0D` fire once per death, not per tick). Seeded with
-        # anyone already dead at construction (the opening death is a scenario
-        # premise, not an event the survivors witness).
-        self._mourned_dead: set[str] = {
-            c.id for c in self.state.crew.values() if not c.alive
-        }
 
     def _apply_full_opening(self, death_variant: DeathVariant) -> None:
         """The randomised FULL opening (GAME_SPEC §9)."""
@@ -333,6 +338,24 @@ class Simulation(OrderMixin, SpecialsMixin):
 
 
 
+    def corpse_notice(self, selected: str | None) -> str | None:
+        """`draw_corpse_notice $595A` - whose body the panel reports, if any.
+
+        **DISC-362.** Called as the panel is drawn for `selected` (`$64FB`).
+        A fresh discovery (`$6509`) is cached against the selected character
+        (`$596D-$5973`) and cleared (`$599A`); otherwise the cached body is
+        shown again only while that same character is selected (`$595F`).
+        Returns the body's crew id.
+        """
+        st = self.state
+        if st.corpse_found is not None:
+            st.corpse_body, st.corpse_viewer = st.corpse_found, selected
+            st.corpse_found = None
+            return st.corpse_body
+        if st.corpse_body is not None and selected == st.corpse_viewer:
+            return st.corpse_body
+        return None
+
     def morale_for(self, crew: CrewMember) -> str:
         """Mother's state-of-mind word — **[C $7DCB] PV-07 / D-163.**
 
@@ -384,21 +407,16 @@ class Simulation(OrderMixin, SpecialsMixin):
         A character **inside a duct** skips the scan entirely (`$47A8 LDA
         $6501,Y / BNE`) — alone in the walls there is nobody to draw on — so
         their effective composure is just their base.
+
+        **DISC-342:** this is the value cached in `$6571,Y` at the start of
+        the character's last turn (`char_turn_started`), not a live sum - the
+        gates (`$5170`, `$7366`, ...) read the cache. Before a character's
+        first turn it is the starting composure (new-game init copies the same
+        table into `$6571` and `$7D55`).
         """
-        base = int(crew.fear)
-        if crew.in_duct or crew.room_id is None:
-            return max(constants.FEAR_MIN, base)
-        modifier = 0
-        for other in self.state.crew.values():
-            if other.id == crew.id or not other.alive:
-                continue
-            if other.room_id != crew.room_id or other.in_duct:
-                continue
-            if other.health < constants.COMPANION_SUPPORT_MIN_HEALTH:
-                modifier -= 1                                   # $47F8
-            else:
-                modifier += int(other.fear) - constants.COMPANION_SUPPORT_PIVOT
-        return max(constants.FEAR_MIN, base + modifier)          # $483F
+        if crew.composure_cache is not None:
+            return crew.composure_cache
+        return max(constants.FEAR_MIN, int(crew.fear))
 
 
 
@@ -434,13 +452,17 @@ class Simulation(OrderMixin, SpecialsMixin):
 
 
 
-    def _android_ignores_order(self, crew: CrewMember) -> bool:
-        """True when the android should silently discard this order ([C $5265]).
+    def _android_ignores_order(self, crew: CrewMember, order: Order | None = None) -> bool:
+        """True when the android does not carry out this order ([C $5265]).
 
-        The gate is precise: the crew member must **be the android**, share the
-        Alien's room *and* duct state (`$5272`/`$527A`), and still be healthy
-        (`$528A CMP #$04` — below that the ROM sends it to `char_wander`
-        instead, so it panics rather than stonewalls).
+        **DISC-339.** The gate only sees a *queued action* (`$5282 LDA
+        $650C,Y / BNE`): REMOVE GRILLE and ATTACK. A MOVE (or the grille
+        crossing) leaves `$650C` = 0 (`$7B07`, `$7B1C`) and goes to
+        `dispatch_char_action` (`$5287`) - obeyed even with the Alien there;
+        GET/LEAVE/USE act from the menu and never reach `$5265`. With a queued
+        action, sharing the Alien's room and duct state (`$5272`/`$527A`):
+        health >= 4 drops the order (`$5294`), below 4 it panics instead
+        (`$5291 JMP char_wander`, done here).
         """
         if crew.id != self.state.android_id:
             return False
@@ -449,12 +471,24 @@ class Simulation(OrderMixin, SpecialsMixin):
         # `dispatch_char_action`, so a revealed android obeys nothing at all.
         if self.state.android_revealed:
             return True
+        if order is not None and order.type not in (
+            OrderType.ATTACK, OrderType.REMOVE_GRILL,
+        ):
+            return False                                       # $5282 BNE not taken
         alien = self.state.alien
         if alien is None or alien.room_id != crew.room_id:
             return False
         if crew.in_duct != getattr(alien, "in_duct", False):
             return False
-        return crew.health >= constants.ANDROID_OBEY_MIN_HEALTH
+        if crew.health < constants.ANDROID_OBEY_MIN_HEALTH:
+            self._char_wander(crew)                            # $5291
+        return True                                            # $5294 / $5291
+
+    def _android_with_alien(self, android: CrewMember) -> bool:
+        """`$5272-$5280`: same duct state and same room as the Alien."""
+        alien = self.state.alien
+        return (alien is not None and alien.room_id == android.room_id
+                and alien.in_duct == android.in_duct)
 
     def _reveal_android(self) -> None:
         """Set `$64CC` once the android is found out ([C $52A4-$52DA]).
@@ -492,24 +526,78 @@ class Simulation(OrderMixin, SpecialsMixin):
             # `$52DA STA $D021` — the same slot number goes to the background
             # register, recolouring every glyph's ink at once.
             state.background_colour = self._slot_of(android)
+            # `$52DE LDA #$02 / $52E0 STA $64EE,Y`: its first attack comes two
+            # passes later (DISC-339); `$52E3 JMP check_deferred_move`.
+            android.step_timer = constants.ANDROID_REVEAL_TICKS
             return
 
     def _attack_sequence_active(self) -> bool:
-        """Is `$6562` raised this pass? — **[C $8CD9/$8C85] PV-12/D-165.**
+        """Is `$6562` raised? — **[C $8CD9/$8C85] PV-12/D-165, DISC-330.**
 
-        `$8CD9 INC $6562` fires as an Alien/crew encounter begins and
-        `reset_attack_state ($8C85 STA $6562` = 0`)` clears it on the next
-        move pass, so the latch is live for exactly one pass. The remake
-        already emits `ATTACK_ALERT` on that same event and wipes
-        `state.sound_cues` at the top of each `advance`, so the presence of
-        that cue is the latch — no extra state required.
+        `$6562` is written only by `reset_attack_state`: `$8C85` clears it and
+        `$8CD9 INC` raises it again whenever crew are still with the Alien,
+        so it stays up for the whole episode (measured: unbroken runs of
+        260-980 passes in the original), not one pass per wound as this used
+        to assume. `Alien.attack_sequence` is that cell.
 
         Note `check_6562 ($8E32)` **loads `$6562` and then falls into an
         unconditional `JMP $8E39`**, so its own guard is dead code: the
         tracker scan runs during an attack sequence regardless. That is
         modelled by simply not gating `_scan_trackers` on this.
         """
-        return any(cue.effect == ATTACK_ALERT for cue in self.state.sound_cues)
+        alien = self.state.alien
+        return alien is not None and alien.attack_sequence
+
+    def _reset_attack_state(self, alien: Alien) -> None:
+        """`reset_attack_state ($8C80)`'s latch half — **DISC-330.**
+
+        ::
+
+            8C82  STA $64B6 / STA $6562 = 0
+            8C9B  JSR find_crew_with_alien   ; $8C49: slot 1-7 with the same
+                                             ; $7935, the same $6501, hp >= 2
+            8CA0  BNE $8CD9                  ; found
+            8CA2  LDA $64A3 / BEQ / STA $64A3 = 0
+            8CD9  INC $6562 / $8CDE STA $64A3 = 1
+
+        Not modelled: the `$8CAC-$8CC0` side path (with `$6564` and `$64A0`
+        also set it clears both and `JMP $4068`) - `$64A0` belongs to the hunt
+        roll (box A6); and `begin_active_seq`'s 20-pass timer for the selected
+        character (`$8CE1`/`$8D20`, box A2).
+        """
+        alien.attack_sequence = False                          # $8C85
+        found = next((
+            c for c in self.state.crew.values()                # slot order, $8C49
+            if c.alive and c.room_id == alien.room_id
+            and c.in_duct == alien.in_duct
+            and c.health >= constants.CREW_INCAPACITATED_BELOW
+        ), None)
+        if found is None:
+            alien.met_crew = False                             # $8CA9
+            return
+        alien.attack_sequence = True                           # $8CD9 INC $6562
+        alien.met_crew = True                                  # $8CDE STA $64A3
+        # **[C $8CE1-$8D46] DISC-333 - `begin_active_seq` re-arms the Alien's
+        # timer to 20 when the selected character is with it.**
+        #
+        #     8CE1  CPY $64FB / BNE $8D26   ; the crew member found is selected?
+        #     8CF3  JSR begin_active_seq    ; $8D20 LDA #$14 / STA $64EE
+        #     8D29  LDY $64FB / BEQ $8D43   ; else: anyone selected,
+        #     8D2E  ... CMP $7935 / BNE     ;   in the Alien's room
+        #     8D36  ... CMP $6501 / BNE     ;   and duct state?
+        #     8D40  JMP $8CE8               ;   -> the same begin_active_seq
+        #
+        # It overwrites whatever the Alien's own turn loaded (60 for a move),
+        # so the attack on a selected character comes 20 passes after the
+        # meeting, not 60 (original, 16 meetings: 20 x 8, 60 x 8). The second
+        # test has no health check. Every `$6517` pass repeats it while the
+        # selected character stays.
+        sel = self.state.crew.get(self.state.selected_crew_id or "")
+        if sel is not None and (
+            sel is found
+            or (sel.room_id == alien.room_id and sel.in_duct == alien.in_duct)
+        ):
+            alien.timer = constants.ALIEN_SELECTED_MEETING_TICKS   # $8D20 #$14
 
     def _apply_android_attack(self) -> None:
         """The **revealed** android's own turn — **[C $52F1] D-152**.
@@ -569,20 +657,16 @@ class Simulation(OrderMixin, SpecialsMixin):
             return
 
         def wander() -> None:
-            """`char_wander ($5203)` — the android's own escape/idle move."""
-            assert android is not None and android.room_id is not None
-            dest = panic_dest(
-                self.ship, android.room_id,
-                self.rng.randrange(constants.ALIEN_ROLL_SIDES),
-            )
-            if dest is not None:
-                android.room_id = dest
+            """`char_wander ($5203)` - re-arms 40 (`$5221`, DISC-339)."""
+            assert android is not None
+            self._char_wander(android)
 
         # **[C $5309] PV-12/D-165** — an attack sequence is in progress, so the
         # android does not press its own attack; it wanders. Checked before the
         # co-location test because the ROM checks it second and both end in
         # `char_wander`, making the order unobservable — but this one also
         # covers encounters happening elsewhere on the ship.
+        self.state.android_struck = False                      # $52F1 STA $64CD
         if self._attack_sequence_active():
             wander()
             return
@@ -609,7 +693,18 @@ class Simulation(OrderMixin, SpecialsMixin):
                 continue                    # $5324 — BASE composure, == 0 only
             if crew.room_id != android.room_id:
                 continue                                       # $5329
+            self.state.android_struck = True                   # $5345 STA $64CD
             crew.wound()                    # $5345 -> alien_wound_crew ($5354)
+            if not crew.alive:
+                self.state.just_collapsed.add(crew.id)         # $53A4 STA $64A9,X
+                crew.step_timer = 0                            # $53A9 STA $64EE,X
+                self._orders = deque(                          # $53AC STA $650C,X
+                    o for o in self._orders if o.crew_id != crew.id)
+                if self.state.selected_crew_id == crew.id:     # $53AF CPX $64FB
+                    self.state.selected_crew_id = None
+            # `$53DB LDA #$32 / STA $64EE,Y` (or `$53BC` for a selected victim):
+            # the android's next turn in 50 passes (DISC-339).
+            android.step_timer = constants.ANDROID_ATTACK_TICKS
             # **NOTE — this path does NOT touch `$64CC`.** The only writer is
             # `$52D7`, on the *reveal* path, and it stores `$7214` — the
             # acting slot, i.e. the android itself (D-126).
@@ -665,10 +760,14 @@ class Simulation(OrderMixin, SpecialsMixin):
         if alien is None or not alien.alive:
             return
         for crew in self.state.crew.values():
-            if not crew.alive or not crew.awake or crew.in_duct:
-                continue                                          # $517A
-            if crew.room_id is None:
+            if not crew.alive or not crew.awake or crew.room_id is None:
                 continue
+            if crew.id == self.state.android_id:
+                continue      # $5168 CPY $64C3: the android's turn is $5265 (DISC-339)
+            if self._turn_due(crew):
+                self._redispatch_wander(crew)                     # $515B (DISC-340)
+            if crew.in_duct:
+                continue                                          # $517A
             # **[C $5170] D-151** — this gate reads `$6571`, the EFFECTIVE
             # composure (base + companion support), not the bare base.
             composure = self.effective_composure(crew)
@@ -701,14 +800,104 @@ class Simulation(OrderMixin, SpecialsMixin):
             # to `continue` out and leave both intact, so a panicking crew
             # member in such a room kept obeying orders as if nothing had
             # happened. Standing still is faithful; carrying on is not.
-            self._orders = deque(
-                o for o in self._orders if o.crew_id != crew.id
-            )                                                   # $5205
-            crew.step_timer = constants.PANIC_WANDER_TICKS      # $5221
-            roll = self.rng.randrange(constants.ALIEN_ROLL_SIDES)
-            dest = panic_dest(self.ship, crew.room_id, roll)
-            if dest is not None:
-                crew.room_id = dest      # $521E — a no-op when it self-refers
+            self._char_wander(crew)
+
+    def _surfaced_slots_in(self, room_id: str) -> int:
+        """`$7271-$7286`: slots 1-7 whose `$7935` is the room and `$6501` is 0
+        - the mover included, no health test (bodies count)."""
+        return sum(
+            1 for c in self.state.crew.values()
+            if c.room_id == room_id and not c.in_duct
+        )
+
+    def _dispatch_wander(self, crew: CrewMember) -> None:
+        """`dispatch_char_action $7244` for a remembered surface target."""
+        target = crew.wander_target
+        if target is None or crew.room_id is None:
+            return
+        if self._surfaced_slots_in(target) >= constants.DISPATCH_ROOM_FULL:
+            crew.step_timer = constants.REFUSED_MOVE_TICKS      # $728F, no move
+            return
+        if crew.in_duct:                                        # $7297-$72A2
+            crew.in_duct = False
+            crew.fear += 1
+        crew.room_id = target            # $72B0 - a no-op when it self-refers
+
+    def _low_composure_turn(self, crew: CrewMember) -> OrderOutcome | None:
+        """`resolve_char_move`'s composure gate, **before** the order is
+        carried out - **[C $5170-$51DC, $5252] DISC-341.**
+
+        Returns None when the order goes ahead (effective composure >= 2, or
+        composure 1 on the surface without the Alien there), else the order's
+        outcome now that the gate has taken the turn:
+
+        * on the surface, composure 0 (or 1 with the surfaced Alien in the
+          room): `char_wander` takes the turn (`_apply_panic_wander`) and the
+          order is dropped (`$5205`);
+        * in the ducts (`$517A BNE $5182`), grille gone (`$8676` = 0): climb
+          out now through the surface dispatch (`$518B-$51A5`, then `$7271`
+          and `$729C`), order dropped, countdown 40, the room remembered;
+        * in the ducts, grille in place, composure 0: wait 40 and keep the
+          order (`$51B0-$51BF`) - which loops while it stays shaken;
+        * in the ducts, grille in place, composure 1: remove the grille
+          (`$51C2-$51DC` -> `sub_char_special $8749` -> `$8763`), drop the
+          order (`$8779`), countdown left at 0.
+        """
+        if crew.id == self.state.android_id:
+            return None                                         # $5168 -> $5265
+        effective = self.effective_composure(crew)
+        if effective >= constants.PANIC_WANDER_MAX_COMPOSURE:
+            return None                                         # $5170 BCS
+        alien = self.state.alien
+        if not crew.in_duct:
+            if effective == constants.FEAR_MIN:
+                return OrderOutcome.BLOCKED                     # $51E7-$5203
+            alien_here = (alien is not None and alien.alive and not alien.in_duct
+                          and alien.room_id == crew.room_id)
+            return OrderOutcome.BLOCKED if alien_here else None  # $5252
+        grille = next((g for g in self.ship.grilles if g.room_id == crew.room_id), None)
+        if grille is None or grille.is_open:                    # $5186 BEQ $518B
+            self._orders = deque(o for o in self._orders if o.crew_id != crew.id)
+            crew.step_timer = constants.PANIC_WANDER_TICKS
+            crew.wander_target, crew.wander_pending = crew.room_id, True
+            self._dispatch_wander(crew)
+            return OrderOutcome.BLOCKED
+        if effective == constants.FEAR_MIN:
+            crew.step_timer = constants.PANIC_WANDER_TICKS      # $51B0-$51BF
+            return OrderOutcome.IN_TRANSIT
+        if alien is not None and alien.in_duct and alien.room_id == crew.room_id:
+            # [?] `$51C7-$51CD`: `$650C` = 2 when the Alien is in the ducts at
+            # the same place; that `sub_char_special` path is unmeasured, so
+            # the order goes ahead as given.
+            return None
+        grille.is_open = True                                   # $8763
+        self._orders = deque(o for o in self._orders if o.crew_id != crew.id)
+        crew.step_timer = 0                                     # $8779
+        return OrderOutcome.BLOCKED
+
+    def _redispatch_wander(self, crew: CrewMember) -> None:
+        """`$515B-$5165`: a turn that finds `$64C4` set re-dispatches the
+        remembered target first (DISC-340); `$72D2-$72DE` then re-enters the
+        turn in the same pass."""
+        if crew.wander_pending:
+            crew.wander_pending = False
+            self._dispatch_wander(crew)
+
+    def _char_wander(self, crew: CrewMember) -> None:
+        """`char_wander ($5203)`: drop the pending order (`$5205`), re-arm the
+        countdown to 40 (`$5221`), roll one step of the Alien-style random
+        walk (`panic_dest`, `$5214-$524F`) into `$64E6` with `$64C4` = 1, and
+        dispatch it (`$522B`) - which a full room refuses (DISC-340)."""
+        if crew.room_id is None:
+            return
+        self._orders = deque(
+            o for o in self._orders if o.crew_id != crew.id
+        )                                                       # $5205
+        crew.step_timer = constants.PANIC_WANDER_TICKS          # $5221
+        roll = self.rng.randrange(constants.ALIEN_ROLL_SIDES)
+        crew.wander_target = panic_dest(self.ship, crew.room_id, roll) or crew.room_id
+        crew.wander_pending = True                              # $5226 $64C4 = 1
+        self._dispatch_wander(crew)
 
 
     def _pump_characters(self) -> set[str]:
@@ -769,60 +958,63 @@ class Simulation(OrderMixin, SpecialsMixin):
         """
         return crew.id in self._due
 
-    def _apply_fear_stressors(self) -> None:
-        """Raise crew fear from the decoded stressors (DISASSEMBLY §8.9, D-011).
+    def char_turn_started(self, crew_id: str) -> None:
+        """`init_char_turn ($4784)` - **DISC-338, DISC-342.**
 
-        * **Crowding** — while at least ``CROWD_THRESHOLD`` (3) crew share a room,
-          each of them **who is already unnerved** gets ``FEAR_BUMP_CROWDED``
-          (the game's ``raise_crowd_fear $4CE8``: "some get nervous when they're
-          all in a room at once"). **D-031 (2026-07-24), applied to code:** the
-          real routine reads `LDA $7D55,X / BEQ skip` *before* the `INC` — a
-          crew member whose fear is currently exactly 0 (calm) is skipped
-          entirely. Crowding only amplifies existing unease; it cannot spook a
-          calm crew member on its own. This was found while re-examining why
-          the live runs never observed a single fear rise despite
-          apparently-satisfied crowding: if the tested crew's fear had already
-          decayed to 0 by the time crowding was engineered, the real game would
-          produce exactly that null result too — a plausible, code-supported
-          explanation for the earlier mystery, not just a guess.
-        * **Corpse** — a crew member sharing a room with a *dead* crew member gets
-          ``FEAR_BUMP_CORPSE`` (the "'S BODY IS HERE" stressor). Whether this one
-          shares the same zero-fear skip is unconfirmed (`[?]`, D-031) — the exact
-          corpse-discovery `INC $7D55` site couldn't be pinned down separately
-          from `raise_crowd_fear` in this pass, so it is still applied
-          unconditionally here.
+        It runs on a character's own resolved turn (`$72CC`) and on selecting
+        a character (`$777E`, `$8DED`). In the ducts (`$47A8 BNE`) only
+        `reset_kill_and_fear $59E4` runs: the first flagged body (`$64A9,X`)
+        in the same duct costs every slot 1-7 one composure, and `$6571` is
+        left as it was (`$47B0 JMP $48AE`). On the surface (`$47B3-$4827`) each
+        other slot in the same room, on the surface, is either
 
-        Fear is clamped to 0..``FEAR_MAX`` by ``CrewMember.bump_fear``.
+        * flagged: its flag is cleared (`$47D4`) and every slot 1-7 loses one
+          composure (`$47DC`, floored at 0, dead slots too); it adds nothing;
+        * below 2 health (a body counts - there is no alive test): -1 (`$47F8`);
+        * otherwise: its composure - 2 (`$47FE-$4808`);
+
+        then `$4832` adds the actor's own (now current) composure, `$483F BPL`
+        floors a negative byte at 0, and `$4843` caches it in `$6571,Y`.
+        `$4856-$4870` add 1 when the actor's room is a tracker reading
+        (`$656E`/`$656F`, DISC-348).
         """
-        by_room: dict[str, list[CrewMember]] = {}
-        rooms_with_corpse: set[str] = set()
-        for c in self.state.crew.values():
-            if c.room_id is None:
-                continue
-            if c.alive:
-                by_room.setdefault(c.room_id, []).append(c)
-            else:
-                rooms_with_corpse.add(c.room_id)
-        for room_id, occupants in by_room.items():
-            if len(occupants) >= CROWD_THRESHOLD:
-                for c in occupants:
-                    if c.fear > 0:  # D-031: raise_crowd_fear skips fear==0
-                        c.bump_fear(FEAR_BUMP_CROWDED)
-        # **DIRECTION CORRECTED (D-059).** The old rule raised the value by
-        # +1 per tick for every crew member sharing a room with a corpse. The
-        # value is **composure** (high = calm), and the ROM's death stressor
-        # is `$47DC`/`$5A0D`: a one-shot `DEC $7D55,X` looped over **every**
-        # crew slot (1..7), floored at 0, fired when a crew member's
-        # "just died" flag `$64A9,X` is set — ship-wide, not room-local, and
-        # once per death rather than per tick.
-        newly_dead = {
-            c.id for c in self.state.crew.values() if not c.alive
-        } - self._mourned_dead
-        if newly_dead:
-            self._mourned_dead |= newly_dead
-            for c in self.state.crew.values():
-                if c.alive:
-                    c.bump_fear(constants.COMPOSURE_HIT_CREW_DEATH)
+        actor = self.state.crew.get(crew_id)
+        if actor is None or actor.room_id is None:
+            return
+
+        def mourn() -> None:
+            for c in self.state.crew.values():                   # $47DA-$47E9
+                c.fear = max(0, c.fear + constants.COMPOSURE_HIT_CREW_DEATH)
+
+        if actor.in_duct:
+            for c in self.state.crew.values():                   # $59E4-$5A1F
+                if (c.id in self.state.just_collapsed and c is not actor
+                        and c.room_id == actor.room_id and c.in_duct):
+                    self.state.just_collapsed.discard(c.id)       # $5A05
+                    mourn()
+                    break
+            return
+        modifier = 0                                             # $47A2
+        for c in self.state.crew.values():                       # slots 1-7
+            if c is actor or c.room_id != actor.room_id or c.in_duct:
+                continue                                         # $47BB-$47CB
+            if c.id in self.state.just_collapsed:
+                self.state.just_collapsed.discard(c.id)           # $47D4
+                mourn()
+                continue                                         # $47EE JMP $4827
+            if c.health < constants.COMPANION_SUPPORT_MIN_HEALTH:
+                modifier = (modifier - 1) & 0xFF                 # $47F8
+            else:                                                # $47FE-$4808
+                modifier = (modifier + int(c.fear)
+                            - constants.COMPANION_SUPPORT_PIVOT) & 0xFF
+        # `$4856-$4870` (DISC-348): standing in a tracker reading's room adds
+        # 1. The compare is with the bare room, so a reading taken in a duct
+        # (`$80` added) never matches.
+        if any(room == actor.room_id and not duct
+               for room, duct in self.state.tracker_readings):
+            modifier = (modifier + 1) & 0xFF                     # $4861-$4867
+        total = (int(actor.fear) + modifier) & 0xFF              # $4832-$4839
+        actor.composure_cache = 0 if total >= 0x80 else total    # $483F-$4843
 
     def _advance_jones(self) -> None:
         """Jones ambles between rooms — **[C $88AB / $8971] D-153/D-156.**
@@ -894,15 +1086,25 @@ class Simulation(OrderMixin, SpecialsMixin):
             self.state.notice_ticks -= 1
             if self.state.notice_ticks == 0:
                 self.state.notice = None
+                self.state.malfunction = None       # `$563E`: row 24 blanked
         # **[C $7216] D-168/PV-34 — `char_pump` first.** One decrement of every
         # character's `$64EE,Y`, before anything reads it, so orders, the panic
         # branch and the android's turn all agree on whose turn this is.
         self._due = self._pump_characters()
+        if self.state.alien is not None:
+            self.state.alien.dispatched = False    # `$7216` clears `$6517`
         # Snapshot positions so the movement blip can be raised the way the ROM
         # raises it — on a *completed* move (see step 3.8).
         alien0 = self.state.alien.room_id if self.state.alien is not None else None
         crew0 = {c.id: c.room_id for c in self.state.crew.values()}
         jones0 = self.state.jones_room_id
+
+        # 0.5) **[C $721E] DISC-337 - Jones first.** `char_pump` calls
+        #      `sub_88ab_prechar` at `$721E`, before `alien_tick` (`$7221`) and
+        #      before the crew loop (`$7224`), so his veto (`$88BB CMP $7935`)
+        #      sees the Alien's room as it stood at the top of the pass.
+        if self.state.phase is GamePhase.RUNNING and self.dev.jones_may_act():
+            self._advance_jones()
 
         # 1) Consume queued orders through the PCS gate; ATTACK may end
         #    the game right here (win route 2/3, see _resolve_attack_order).
@@ -933,20 +1135,18 @@ class Simulation(OrderMixin, SpecialsMixin):
             # one-pass model), so a timer that did not simply decrease is a turn.
             alien_acted = self.state.alien.timer >= before
 
-        # 2.5) [C $7302 -> $59A7] P2-17: a body the Alien is carrying is
-        #      dropped into the ducting once the Alien is inside it.
-        if self.state.phase is GamePhase.RUNNING and self.state.alien is not None:
-            restore_stowed_char(self.state, self.state.alien)
 
-        # 3) Jones wanders on his own (GAME_SPEC §8).
-        if self.state.phase is GamePhase.RUNNING and self.dev.jones_may_act():
-            self._advance_jones()
 
-        # 3.5) PCS fear stressors from crowding / corpses (D-011). Run after the
-        #      Alien may have killed someone, so a fresh corpse frightens at once.
-        # [C $4CC3] `raise_crowd_fear` runs once per ALIEN turn, not per tick.
-        if self.state.phase is GamePhase.RUNNING and alien_acted:
-            self._apply_fear_stressors()
+        # 3.5) **[C $72CC] DISC-338** - each character whose countdown ran out
+        #      starts a turn (`init_char_turn`): a witness beside a fresh body
+        #      mourns now. (DISC-335 moved crowding to `_hunt_roll`.)
+        if self.state.phase is GamePhase.RUNNING:
+            for crew in self.state.crew.values():
+                if crew.id in self._due and crew.alive:
+                    # `$724F CPY $64DA`: the viewer acting clears the notice.
+                    if crew.id == self.state.corpse_viewer:
+                        self.state.corpse_viewer = self.state.corpse_body = None
+                    self.char_turn_started(crew.id)
 
         # 3.6) Panic-wander (FV-2.11 / D-043, `char_wander $5203`): crew sharing
         #      a room with the surfaced Alien bolt instead of obeying. After the
@@ -970,13 +1170,42 @@ class Simulation(OrderMixin, SpecialsMixin):
         # ground its roommate down to health < 2 in the first two minutes.
         if self.state.phase is GamePhase.RUNNING:
             android = self.state.crew.get(self.state.android_id or "")
-            if (
-                android is not None
-                and self.state.android_revealed
-                and self._turn_due(android)
-            ):
-                self._apply_android_attack()
-            self._reveal_android()
+            if android is not None and android.alive and self._turn_due(android):
+                if self.state.android_revealed:
+                    self._apply_android_attack()               # $526A -> $52F1
+                elif not android.in_duct and not self._android_with_alien(android):
+                    # **DISC-339:** the reveal test runs only on the android's
+                    # own turn, surfaced (`$529C`), and not when it shares the
+                    # Alien's room and duct state (`$5272-$5299` first).
+                    self._reveal_android()
+
+        # 3.75) **[C $72F1-$72F9] DISC-330 - `reset_attack_state`, at the end of
+        #       a pass on which the Alien took an ordinary turn or a crew
+        #       countdown ran out (`$6517`).**
+        alien = self.state.alien
+        if (
+            self.state.phase is GamePhase.RUNNING
+            and alien is not None and alien.alive
+            and (alien.dispatched or self._due)
+        ):
+            if alien.room_id is not None:
+                self._reset_attack_state(alien)
+            else:                     # in space (DISC-349): nobody is with it
+                alien.attack_sequence = alien.met_crew = False
+            # [C $72FC/$72FF] DISC-348: the tracker scan, then a turn for every
+            # crew member standing at a tracker reading (`$48BA-$48EB`).
+            self._scan_trackers()
+            for crew in self.state.crew.values():
+                if (crew.room_id is not None
+                        and (crew.room_id, crew.in_duct) in self.state.tracker_readings):
+                    self.char_turn_started(crew.id)
+            # [C $7302 -> $59A7] P2-17: a body the Alien is carrying is dropped
+            # into the ducting once the Alien is inside it - on `$6517` passes
+            # only, right after `reset_attack_state` (DISC-343).
+            restore_stowed_char(self.state, alien)
+            # **[C $7305] D-155, DISC-349** - `apply_blowlock` vents every open
+            # airlock on the same `$6517` passes (not every pass).
+            self._vent_open_airlocks()
 
         # 3.8) The movement blip. **[C $8C80]** `reset_attack_state` is called
         #      from the two movement paths (`$72F9`, `$7E5A`) and always plays
@@ -1010,12 +1239,12 @@ class Simulation(OrderMixin, SpecialsMixin):
             # the pulse while the latch is set, exactly as it does the
             # heartbeat. Pushing a fresh one-shot clip per detection is what
             # made the pings machine-gun.
-            self._scan_trackers()
+            # (The tracker scan runs at step 3.75 on `$6517` passes, DISC-348.)
             # **[C $7305] D-155** — `check_deferred_move` calls
             # `apply_blowlock` on every move pass, so an open airlock vents
             # CONTINUOUSLY: walk into one later and it still kills you. We
             # used to vent once, at the moment of opening.
-            self._vent_open_airlocks()
+            # (The vent runs at step 3.75 on `$6517` passes, DISC-349.)
             if alien is not None:
                 alien.burst_grille_room = None  # `$8C8F STA $651B` clears it
 
@@ -1023,9 +1252,11 @@ class Simulation(OrderMixin, SpecialsMixin):
         #      `mainloop_sub_5684` does `INC $64CE / BNE rts`, so it acts once
         #      every 256 passes, then walks the three fire rooms and adds a
         #      point of damage to any whose alarm is still lit.
+        # DISC-354: on the pass `$64CE` wraps, not every 256th tick from 0.
+        self.state.fire_counter = (self.state.fire_counter + 1) & 0xFF
         if (
             self.state.phase is GamePhase.RUNNING
-            and self.state.tick % constants.FIRE_SPREAD_EVERY_TICKS == 0
+            and self.state.fire_counter == 0
         ):
             for index in constants.FIRE_ROOM_INDICES:
                 room = gamedata_snapshot.ROOM_SLUGS[index]
@@ -1119,8 +1350,9 @@ class Simulation(OrderMixin, SpecialsMixin):
         that: "Parker returned the ship safely to earth" after an attack
         destroyed it (DISC-258).
 
-        The Alien going to 100 is the same statement from the other side: the
-        creature is emphatically not killed by the ship breaking up.
+        The Alien's cell going to 100 (`$5DC1`) is what `select_outcome`'s
+        `$60D8 CMP #$32` reads: the ending says THE ALIEN IS DEAD and rates
+        base 5 (DISC-351). The remake used to write 0 here.
         """
         for crew in self.state.crew.values():         # $5DB9
             if crew.alive:
@@ -1129,8 +1361,8 @@ class Simulation(OrderMixin, SpecialsMixin):
         # remake models that cell as accumulated *wounds* counting up to
         # `ALIEN_DAMAGE_TO_KILL`, so the faithful statement of "emphatically not
         # killed by the ship breaking up" is zero wounds, not the literal 100.
-        if self.state.alien is not None:              # $5DC1
-            self.state.alien.damage = 0
+        if self.state.alien is not None:              # $5DC1 LDA #$64
+            self.state.alien.damage = constants.HULL_BREACH_ALIEN_DAMAGE
         self.state.ship_destructing = True            # $5DC6
         self.state.ship_destroyed = True
         self.state.phase = GamePhase.LOST             # $5DCE endgame_dispatch

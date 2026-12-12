@@ -28,7 +28,8 @@ Layout: 4096 bytes = two 2KB banks of 256 glyphs x 8 rows, MSB-left.
 
 In both banks the ASCII range ``$20-$3F`` (space, punctuation, digits, ``:``)
 maps to itself, which is why digits and ``:`` need no special-casing here —
-unlike ALIEN's custom charset, where their positions are still ``[?]``.
+unlike ALIEN's custom charset at `$2000`, whose glyphs are its own (DISC-362
+reads `$C9` there as an apostrophe).
 """
 
 from __future__ import annotations

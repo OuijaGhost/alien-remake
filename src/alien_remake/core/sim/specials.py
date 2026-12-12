@@ -173,7 +173,7 @@ class SpecialsMixin(SimulationState):
         if t is SpecialOptionType.FIGHT_FIRE:
             return self._fight_fire(option.crew_id)
         raise AssertionError(f"unhandled special option: {t}")  # pragma: no cover
-    def _post_notice(self, text: str) -> None:
+    def _post_notice(self, text: str, *, freeze: bool = False) -> None:
         """Show a transient row-24 banner — **[C $07C0 + `delay_long`].**
 
         The ROM writes the message, blocks in `delay_long ($561C)`, then blanks
@@ -182,6 +182,8 @@ class SpecialsMixin(SimulationState):
         """
         self.state.notice = text
         self.state.notice_ticks = constants.NOTICE_TICKS
+        if freeze:                           # DISC-365: shown inside delay_long
+            self.state.freeze_request = True
 
     def _fight_fire(self, crew_id: str | None) -> bool:
         """FIGHT FIRE (`$5889`) — **[C, D-066 2026-08-01]**, traced in full.
@@ -234,18 +236,19 @@ class SpecialsMixin(SimulationState):
         room_id = crew.room_id
         if room_id is None:
             return False
-        # `find_room_object` looks in the acting character's ROOM, so a
-        # extinguisher lying on the floor counts, not just a carried one.
-        item = next(
-            (
-                i for i in self.state.items.values()
-                if i.type_id == "fire_extng"
-                and (i.room_id == room_id or i.holder == crew_id)
-            ),
-            None,
-        )
-        if item is None:
-            return False
+        # **[C $45BA] DISC-360.** `find_room_object` (despite the name) looks
+        # for `$A0 + slot` in `$82E3`: the FIRST object, in instance order,
+        # that the character HOLDS. Floor items never count, and the gate
+        # `$5890-$5896` then needs that first object to be instance 8, 9 or
+        # 10 - so the fourth extinguisher (instance 11) cannot fight fire,
+        # and an extinguisher held behind a lower-numbered item is not found.
+        held = [(k, i) for k, i in enumerate(self.state.items.values())
+                if i.holder == crew_id]
+        if not held:
+            return False                                   # Y = $FF
+        index, item = held[0]
+        if not constants.FIGHT_FIRE_FIRST_INSTANCE <= index <= constants.FIGHT_FIRE_LAST_INSTANCE:
+            return False                                   # $5892/$5896 RTS
         if item.uses_left is not None and item.uses_left <= 0:
             return False          # "…EXTINGUISHER IS EMPTY" — no effect
         if item.uses_left is not None:
@@ -347,15 +350,25 @@ class SpecialsMixin(SimulationState):
                 alien.damage += constants.ALIEN_VENT_SURVIVE_DAMAGE
                 throw = self.rng.randrange(constants.ALIEN_VENT_ROLL_SIDES) >> 2
                 dest = gamedata_snapshot.ROOM_SLUGS[throw]
+                # **DISC-349:** `$5AEE ... STA $64E6` sets a TARGET in rooms
+                # 0-3; `$7935` is not written. It stays in the lock and walks
+                # there when the 120-pass timer runs out (and can be vented
+                # again meanwhile).
                 if dest in self.ship.rooms:
-                    alien.room_id = dest                       # $5AEE
-                alien.dest_id = None
+                    alien.dest_id = dest
+                    alien.dest_in_duct = False
                 alien.in_duct = False                          # $5AFB
                 alien.timer = constants.ALIEN_VENT_STUN_TICKS  # $5AF6
                 continue
-            alien.alive = False                                # $5AE5: gone
-            self.state.win_route = WinRoute.ALIEN_AIRLOCKED
-            self.state.phase = GamePhase.WON
+            # **[C $5AE5] DISC-349 - not a win.** `LDA #$BD / STA $7935 / STA
+            # $64D9 / RTS` and nothing else: the Alien is blown out of the lock
+            # into space, alive, its timer running, its target `$64E6` kept.
+            # When the timer runs out `alien_tick` lands it on that target and
+            # it carries on. No routine tests `$BD`; the game ends only through
+            # `endgame_dispatch`.
+            alien.space_return = alien.dest_id or alien.room_id
+            alien.room_id = None
+            alien.dest_id = None
     def _launch_narcissus(self) -> bool:
         """Win route 1 (LAUNCH NARCISSUS), corrected against the full disassembly.
 
@@ -372,6 +385,12 @@ class SpecialsMixin(SimulationState):
         alive crew than fit, they can't all board and the launch stays refused —
         matching the user's "escape pod max occupancy" observation.)
         """
+        # **[C $5B95] DISC-350:** `LDA $7935 / CMP #$22 / BEQ $5BA3` comes first:
+        # with the Alien's location NARCISSUS (surface or duct), MOTHER refuses.
+        alien = self.state.alien
+        if alien is not None and alien.room_id == gamedata_snapshot.ROOM_SLUGS[0x22]:
+            self._post_notice(constants.NOTICE_MOTHER_REFUSES, freeze=True)   # $5B80
+            return False
         evac = self.ship.evac_rooms()
         survivors = [c for c in self.state.crew.values() if c.alive]
         if not evac or not survivors:
@@ -389,7 +408,7 @@ class SpecialsMixin(SimulationState):
                 return False                      # $5BD8
             return c.room_id not in evac
         if any(blocks_launch(c) for c in survivors):
-            self._post_notice(constants.NOTICE_MOTHER_REFUSES)   # $5B80
+            self._post_notice(constants.NOTICE_MOTHER_REFUSES, freeze=True)   # $5B80
             return False
         # **[C $5B1F check_mother_refuses] D-153 — "GO GET JONES" is about the
         # CONTAINER's location, not a boolean.** The routine finds whichever
@@ -406,7 +425,7 @@ class SpecialsMixin(SimulationState):
         # the net or box into the shuttle. We used to accept a bare
         # `jones_caught`, which let you launch with the cat still on the ship.
         if not self.state.jones_caught:
-            self._post_notice(constants.NOTICE_GO_GET_JONES)     # $5C33
+            self._post_notice(constants.NOTICE_GO_GET_JONES, freeze=True)     # $5C33
             return False
         container = (
             self.state.items.get(self.state.jones_container_id)

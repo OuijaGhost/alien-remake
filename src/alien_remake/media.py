@@ -391,8 +391,9 @@ _REPORT_WIDTH = 78
 #: story yet, which is what D2 and D3 are for.
 SWAPPABLE: dict[str, str] = {
     "intro": "drop your own intro.wav in a root ahead of out/ and it plays "
-             "instead of the emulated SID - any length, it loops as the "
-             "original does",
+             "instead of the emulated SID - any length, it loops whole "
+             "(the rendered one plays its opening once, then repeats the "
+             "tune, as the original does)",
     "charset": f"put a different charset at {GLYPH_DIR}/{GLYPH_FILE} and it is "
                f"used instead - this derived file stays where it is, so you "
                f"keep what came off your own disk",

@@ -26,6 +26,7 @@ from collections import deque
 
 from .. import constants, gamedata_snapshot
 from ..alien import (
+    begin_alien_action,
     JONES_ROLL_SIDES,
     add_room_damage,
     advance_alien,
@@ -105,6 +106,16 @@ class OrderMixin(SimulationState):
         self._orders.extend(keep)
         self._orders.append(order)
         if crew is not None:
+            # `$7B02-$7B0A` (DISC-345): every panel row but QUIT zeroes the
+            # pending action and its countdown first. GET, LEAVE, the swap and
+            # the in-hand row act at once and arm nothing.
+            if order.type in (OrderType.GET_ITEM, OrderType.LEAVE_ITEM,
+                              OrderType.SELECT_ITEM, OrderType.HOLD):
+                crew.step_timer = 0
+                return
+            if order.type is OrderType.ATTACK_ANDROID:
+                crew.step_timer = constants.ATTACK_ANDROID_TICKS  # $5422, no delay
+                return
             crew.step_timer = (                                   # $7B69
                 self._action_base_ticks(order, crew)
                 + self._action_delay_for(crew)                    # $7B6E
@@ -127,7 +138,7 @@ class OrderMixin(SimulationState):
         crew = self.state.crew[order.crew_id]
         if crew.room_id is None:
             return OrderOutcome.BLOCKED
-        if self._android_ignores_order(crew):
+        if self._android_ignores_order(crew, order):
             # [C $5294-$5299] D-080b: the pending action is zeroed and skipped.
             # No message and no refusal — the order simply evaporates, which is
             # what a player experiences as "it stopped responding to my input".
@@ -154,11 +165,6 @@ class OrderMixin(SimulationState):
                     crew.step_timer = 0
                     return OrderOutcome.BLOCKED
                 path, next_room = walk, walk[1]
-            # Room capacity (R-16b, D-018): if the next room already holds
-            # ROOM_CAPACITY others, wait here rather than entering — no walk
-            # progress until a slot frees.
-            if self._room_occupants(next_room, exclude=crew.id) >= ROOM_CAPACITY:
-                return OrderOutcome.IN_TRANSIT
             # **[C $7B69] P3-2 — the real room-move duration.** The move
             # handler loads a flat `#$40` (64) into `$64EE,Y` and *then* calls
             # `compute_action_delay`, which ADDS the per-slot and per-health
@@ -173,6 +179,26 @@ class OrderMixin(SimulationState):
             # `_apply_order` call with a zero clock acts immediately, which is
             # what the unit tests want.
             if crew.step_timer > 0:
+                return OrderOutcome.IN_TRANSIT
+            # **DISC-341** - the order is carried out at the countdown's end,
+            # after `resolve_char_move`'s composure gate (`$5170`) and through
+            # `dispatch_char_action`'s refusals (`$728F`, 32 passes).
+            took = self._low_composure_turn(crew)
+            if took is not None:
+                return took
+            if duct_step is not None:
+                # $7337-$735B, in slot order: someone up in that duct cell
+                # refuses the step; someone down in it is a body found
+                # (`$7352 STY $6509`, DISC-362) - the last one found wins.
+                for c in self.state.crew.values():
+                    if c is crew or not c.in_duct or c.room_id != next_room:
+                        continue
+                    if c.health >= constants.CREW_INCAPACITATED_BELOW:
+                        crew.step_timer = constants.REFUSED_MOVE_TICKS
+                        return OrderOutcome.IN_TRANSIT
+                    self.state.corpse_found = c.id
+            elif self._surfaced_slots_in(next_room) >= constants.DISPATCH_ROOM_FULL:
+                crew.step_timer = constants.REFUSED_MOVE_TICKS      # $728B/$728F
                 return OrderOutcome.IN_TRANSIT
             # **[C, D-083] the duct step.** A step between two rooms with no
             # door between them went through the ducts — the ROM's per-character
@@ -230,8 +256,21 @@ class OrderMixin(SimulationState):
             # commitment and the characterisation.
             if crew.step_timer > 0:                     # D-168: pumped, not
                 return OrderOutcome.IN_TRANSIT          #   self-decremented
+            took = self._low_composure_turn(crew)       # $5170 first (DISC-341)
+            if took is not None:
+                return took
             for g in opened:
                 g.is_open = True
+            # **[C $8757-$8776, $4730] DISC-364.** Outside the selected
+            # character's room (`$876B CPY $64F7`), the first slot standing
+            # there on the other side of the grille (`$6501` differs) - any
+            # slot, alive or not - sees "<room> Grille bursts open".
+            selected = self.state.crew.get(self.state.selected_crew_id or "")
+            if selected is None or selected.room_id != crew.room_id:
+                if any(c is not crew and c.room_id == crew.room_id
+                       and c.in_duct != crew.in_duct
+                       for c in self.state.crew.values()):
+                    self.state.grille_witness_room = crew.room_id
             return OrderOutcome.COMPLETED
 
         if order.type is OrderType.GET_ITEM:
@@ -244,9 +283,16 @@ class OrderMixin(SimulationState):
                 return OrderOutcome.BLOCKED
             item.room_id = None
             item.holder = crew.id
-            crew.carried.append(item.id)
-            self._apply_item_composure(crew, item.type_id, +1)   # $45B9 = 2
-            self._charge_action_delay(crew)      # [C $8460]
+            if not crew.carried:
+                # `$85A3`: hand 1 (`$829A`) was empty - the item goes to hand
+                # and `scripted_event_check` code 2 runs (`$85B1-$85B6`).
+                crew.carried.append(item.id)
+                self._apply_item_composure(crew, item.type_id, +1)
+            else:
+                # `$85C8-$85D5` (DISC-345): into the spare (`$829B`), no event;
+                # the item in hand stays in hand. (`holding` is carried[-1].)
+                crew.carried.insert(0, item.id)
+            # GET takes no time (DISC-345): it never touches `$64EE,Y`.
             return OrderOutcome.COMPLETED
 
         if order.type is OrderType.LEAVE_ITEM:
@@ -258,23 +304,31 @@ class OrderMixin(SimulationState):
             # recent — that is put down first.
             if not crew.carried:
                 return OrderOutcome.BLOCKED
-            item = self.state.items.get(crew.carried.pop())
+            # `drop_item $84FB` (DISC-345): the spare (`$829B`) goes first, with
+            # no event (`$8512-$8524`); only dropping the item in hand runs
+            # event 3 (`$8530-$8535`). No time is taken.
+            spare = len(crew.carried) > 1
+            item = self.state.items.get(crew.carried.pop(0 if spare else -1))
             if item is not None:
                 item.holder = None
                 item.room_id = crew.room_id
-                self._apply_item_composure(crew, item.type_id, -1)  # $45B9 = 3
-            self._charge_action_delay(crew)      # [C $8460]
+                if not spare:
+                    self._apply_item_composure(crew, item.type_id, -1)
             return OrderOutcome.COMPLETED
 
-        if order.type is OrderType.ATTACK:
-            outcome = self._resolve_attack_order(crew.id, crew.room_id)
-            self._charge_action_delay(crew)      # [C $48FC]
-            return outcome
-
-        if order.type is OrderType.USE:
-            outcome = self._resolve_use_order(crew, crew.room_id)
-            self._charge_action_delay(crew)      # [C $7B6E]
-            return outcome
+        if order.type in (OrderType.ATTACK, OrderType.USE):
+            # **DISC-344.** `$48F4-$4901` only arms the action (`$64EE,Y` =
+            # `$28` + `compute_action_delay`, `$650C,Y` = 2): it is carried out
+            # when the countdown runs out (`$7226-$7239`), after the composure
+            # gate, and adds no second delay.
+            if crew.step_timer > 0:
+                return OrderOutcome.IN_TRANSIT
+            took = self._low_composure_turn(crew)
+            if took is not None:
+                return took
+            if order.type is OrderType.ATTACK:
+                return self._resolve_attack_order(crew.id, crew.room_id)
+            return self._resolve_use_order(crew, crew.room_id)
 
         if order.type is OrderType.SELECT_ITEM:
             # **[C $829A/$829B] Bring the spare to hand (DISC-261).** The ROM
@@ -286,7 +340,41 @@ class OrderMixin(SimulationState):
             # for it would make carrying two items strictly worse than one.
             if order.target is None or order.target not in crew.carried:
                 return OrderOutcome.BLOCKED
+            old = self.state.items.get(crew.holding) if crew.holding else None
             crew.holding = order.target
+            new = self.state.items.get(order.target)
+            # `guard_829a_ff $8469` -> `$4674-$4693` (DISC-345): event 2 for the
+            # new item in hand, event 3 for the old one. [?] The `$8478-$848B`
+            # net/cat-box case (to `$88..` while Jones is free) is not modelled.
+            if new is not None and old is not new:
+                self._apply_item_composure(crew, new.type_id, +1)
+                if old is not None:
+                    self._apply_item_composure(crew, old.type_id, -1)
+            return OrderOutcome.COMPLETED
+
+        if order.type is OrderType.ATTACK_ANDROID:
+            # **[C $5439-$5470] DISC-347.** Carried out at the countdown's end
+            # (action code 3 -> `sub_char_special` -> `$5439`): the attacker
+            # must share the android's room (`$544B`), with effective
+            # composure >= 2 (`$5459`) and health >= 2 (`$5460`); then the
+            # android takes a wound (`alien_wound_crew $5354`). Else the order
+            # is cleared with no effect (`$5450`).
+            if crew.step_timer > 0:
+                return OrderOutcome.IN_TRANSIT
+            android = self.state.crew.get(self.state.android_id or "")
+            if (android is None or not android.alive
+                    or android.room_id != crew.room_id
+                    or self.effective_composure(crew) < 2
+                    or crew.health < constants.CREW_INCAPACITATED_BELOW):
+                return OrderOutcome.BLOCKED
+            android.wound()
+            if not android.alive:
+                self.state.just_collapsed.add(android.id)            # $53A4
+            return OrderOutcome.COMPLETED
+
+        if order.type is OrderType.HOLD:
+            # The in-hand row (row 9): `$8417 BEQ` - nothing at all, beyond the
+            # cancel every row but QUIT does (`queue_order`, DISC-345).
             return OrderOutcome.COMPLETED
 
         raise AssertionError(f"unhandled order type: {order.type}")  # pragma: no cover
@@ -294,8 +382,9 @@ class OrderMixin(SimulationState):
         """Resolve a ``USE`` of the held item — the effect depends on the item.
 
         FV-1.5 provenance (docs/re/FAITHFULNESS.md): the utility effects are the
-        modelled ones — the **tracker** takes a reading (its precision is `[?]`),
-        the **extinguisher** fights the room's acid/fire damage (amount `[?]`),
+        modelled ones — the **tracker** takes a reading (one room's movement
+        latch, DISC-348), the **extinguisher** silences the room's alarm for one
+        charge and never repairs damage (D-066, DISC-360),
         the **cat box** catches Jones. There is **no "stun"** — the earlier "net /
         electric prod stun it" comment described a mechanic FV-1.1 removed.
 
@@ -357,8 +446,10 @@ class OrderMixin(SimulationState):
             # not a guess. Damage/effect is deterministic per item
             # (constants.ITEM_ATTACK_DAMAGE / ALIEN_NET_ENTANGLE_TICKS).
             outcome = self._resolve_attack_order(crew.id, room_id)
-        # Spend a charge only on a use that actually took effect.
-        if item.uses_left is not None and outcome is OrderOutcome.COMPLETED:
+        # Spend a charge only on a use that actually took effect - except the
+        # laser, whose charge the attack dispatcher spends itself (DISC-344).
+        if (item.uses_left is not None and outcome is OrderOutcome.COMPLETED
+                and t != "laser_pist"):
             item.uses_left = max(0, item.uses_left - 1)
         return outcome
     def _tracker_detects(self, holder: CrewMember) -> bool:
@@ -441,20 +532,25 @@ class OrderMixin(SimulationState):
         pass — the player's report that it kept tracking after being dropped
         was this recomputation missing.
         """
+        # **DISC-348.** `$8E39` takes the two tracker instances in order
+        # (`$82E9`, `$82EA`); one held in hand (`$8D71`: location `$A0`+slot)
+        # either detects (`select_char_turn`, the alarm) or leaves its
+        # holder's location as a reading (`$8E6E STA $656E`, `$8E84 STA
+        # $656F`; `$8D8F` adds `$80` in a duct).
         armed = False
-        for crew in self.state.crew.values():
-            if not crew.alive:
+        readings: list[tuple[str, bool]] = []
+        for item in self.state.items.values():
+            if item.type_id != "tracker" or item.holder is None:
                 continue
-            item = (
-                self.state.items.get(crew.holding)
-                if crew.holding is not None else None
-            )
-            if item is None or item.type_id != "tracker":
+            crew = self.state.crew.get(item.holder)
+            if crew is None or crew.holding != item.id or crew.room_id is None:
                 continue
             if self._tracker_detects(crew):
                 armed = True
-                break
+            else:
+                readings.append((crew.room_id, crew.in_duct))
         self.state.tracker_alarm = armed
+        self.state.tracker_readings = readings
     def _use_tracker(self, user_id: str | None = None) -> OrderOutcome:
         """An explicit USE of a held tracker — the same scan, on demand.
 
@@ -516,11 +612,35 @@ class OrderMixin(SimulationState):
         removed from the world, not merely charge-decremented.
         """
         alien = self.state.alien
-        if alien is None or not alien.alive or alien.room_id != room_id:
-            return OrderOutcome.BLOCKED
         crew = self.state.crew[crew_id]
+        # **[C $4911-$4936] DISC-344** - checked again when the countdown runs
+        # out: the Alien in the attacker's room (`$4919`) and duct state
+        # (`$4927`), the attacker's health >= 2 (`$4936`); otherwise `$4921 ->
+        # $4BD7` clears the order with no effect.
+        if (alien is None or not alien.alive or alien.room_id != room_id
+                or alien.in_duct != crew.in_duct
+                or crew.health < constants.CREW_INCAPACITATED_BELOW):
+            return OrderOutcome.BLOCKED
         item = self.state.items.get(crew.holding) if crew.holding is not None else None
         item_type_id = item.type_id if item is not None else None
+        if item is None:
+            return OrderOutcome.BLOCKED      # DISC-344: nothing in hand, no effect
+        # **[C $4AB2-$4ACA] DISC-344 - the laser's and the extinguisher's
+        # charge is tested and spent here, on ATTACK as on USE (one dispatcher).**
+        if item.uses_left is not None and item_type_id in ("laser_pist", "fire_extng"):
+            if item.exhausted:
+                self._post_notice((constants.NOTICE_LASER_EXHAUSTED
+                                   if item_type_id == "laser_pist"
+                                   else constants.NOTICE_EXTINGUISHER_EMPTY
+                                   ).format(name=crew.name))
+                return OrderOutcome.BLOCKED                    # $4AB7 / $4B94
+            item.uses_left -= 1                                # $4ACA DEC $4B37,X
+        if item_type_id == "laser_pist" and not crew.in_duct:
+            # `$4AE7-$4AED` then `remove_room_object $4BA8`: every item lying
+            # in the room is destroyed by the shot (DISC-344).
+            for iid in [i.id for i in self.state.items.values()
+                        if i.holder is None and i.room_id == room_id]:
+                del self.state.items[iid]
         result = resolve_attack(
             alien, item_type_id,
             damage_to_kill=(
@@ -548,7 +668,11 @@ class OrderMixin(SimulationState):
         # (full disassembly §8.6 — this is why shooting the Alien wrecks a room).
         # FV-2.6/D-027: the harpoon hits much harder than any other weapon here
         # too (+15 vs +6) — real per-item ROM behaviour, not a guess.
-        if result.hit:
+        # **[C $4A87-$4A97, $4AF0-$4B00] DISC-344 - room damage comes from the
+        # harpoon (+15) and the laser (+6) only, and only fired on the surface
+        # (`$4A13 LDA $6501,Y / BNE` skips it from a duct; the laser's duct
+        # path `$4AD5-$4AE4` has no write). Every other wound leaves the room.
+        if result.hit and not crew.in_duct and item_type_id in ("harpn_gun", "laser_pist"):
             amount = (
                 ROOM_DAMAGE_PER_ATTACK_HARPOON
                 if item_type_id == "harpn_gun"
@@ -571,6 +695,16 @@ class OrderMixin(SimulationState):
                 self._hull_breach()
             else:
                 add_room_damage(self.state, room_id, amount)
+        if item_type_id == "harpn_gun" and not result.killed:
+            self._harpoon_backblast(crew, room_id)
+        # **[C $4987/$49E8 -> $4C3F] DISC-335 - the hunt roll.** A hit the
+        # Alien survives (anything but the harpoon) or an extinguisher use
+        # jumps to `$4C3F`, the only place the hunt latch is ever set.
+        if not result.killed and (
+            (result.hit and item_type_id != "harpn_gun")
+            or item_type_id == "fire_extng"
+        ):
+            self._hunt_roll()
         if result.killed:
             room = self.ship.rooms.get(room_id)
             airlocked = bool(
@@ -583,6 +717,107 @@ class OrderMixin(SimulationState):
             )
             self.state.phase = GamePhase.WON
         return OrderOutcome.COMPLETED
+    def _harpoon_backblast(self, crew: CrewMember, room_id: str) -> None:
+        """The harpoon kills its firer and the room - **[C $4A02-$4AAA] DISC-346.**
+
+        Only when the shot does not kill the Alien (`$49FB CMP #$32 / BCC`):
+
+        * the firer: health 0, `$64A9` set, and `relocate_object_b $4B6F`
+          destroys what they hold (`$4A02-$4A10`);
+        * on the surface (`$4A13 LDA $6501,Y / BNE`), every slot 1-7 standing
+          at the room's `$7935` - any duct flag - gets health 0 and loses its
+          items, the flag set only for those it took from 2 or more
+          (`$4A21-$4A4E`). **ROM quirk `$4A23 CPX $457F`:** the slot index is
+          compared with the room number, so in rooms 1-7 the slot whose number
+          equals the room's survives;
+        * every item lying in the room is destroyed (`$4A73-$4A85`; from a duct
+          the items in the duct cell, `$4A53-$4A6E`, which the remake has no
+          place for);
+        * `$64A3` and `$64FB` are cleared (`$4AA4`, `$4AA7`) and the pass ends
+          through `reset_alien_turn` (DISC-331).
+        No hunt roll follows. [?] PV-43: who else dies when it is fired from a
+        duct (`$4A53` skips the crew sweep; the oracle has not run it).
+        """
+        def wipe(c: CrewMember, flag: bool) -> None:
+            if flag:
+                self.state.just_collapsed.add(c.id)                # $64A9
+            c.health = 0
+            c.alive = False
+            for iid in list(c.carried):                            # $4B6F
+                self.state.items.pop(iid, None)
+            c.carried.clear()
+
+        wipe(crew, True)                                           # $4A02-$4A10
+        if not crew.in_duct:
+            slugs = gamedata_snapshot.ROOM_SLUGS
+            room_no = slugs.index(room_id) if room_id in slugs else -1
+            for other in self.state.crew.values():                 # $4A21-$4A4E
+                if other is crew or other.room_id != room_id:
+                    continue
+                if self._slot_of(other) == room_no:
+                    continue                                       # $4A23 quirk
+                wipe(other, other.health >= constants.CREW_INCAPACITATED_BELOW)
+            for iid in [i.id for i in self.state.items.values()    # $4A73-$4A85
+                        if i.holder is None and i.room_id == room_id]:
+                del self.state.items[iid]
+        alien = self.state.alien
+        if alien is not None:
+            alien.met_crew = False                                 # $4AA4
+        self.state.selected_crew_id = None                         # $4AA7
+
+    def _hunt_roll(self) -> None:
+        """`$4C3F-$4CC6` - does the wounded Alien turn on its attackers?
+
+        ::
+
+            4C3F  $4781 = 0; list the crew in the Alien's room and duct state
+                  with health >= 2 ($4C3C-$4C3E, the first three); for each
+                  one whose pending action is ATTACK ($650C,Y = 2):
+            4C73    +1 if composure $6571,Y >= 4
+            4C80    +1 if the first item it holds is an extinguisher (8-11)
+            4C9C  $4781 += $7D45[0] >> 2           ; the Alien's wounds / 4
+            4CA8  JSR rng / CMP $4781 / BCC $4CB3  ; roll < $4781 -> hunt
+            4CB5  STA $64A0 / STA $64B4            ; provoked, hunting
+            4CC3  JSR raise_crowd_fear             ; the crew it lists: +1
+            4CC6  JSR alien_ai_dispatch            ; and it decides at once
+
+        `$4781` is scratch, rebuilt from zero here every time. The composure
+        test uses `effective_composure`, the remake's `$6571`.
+        """
+        alien = self.state.alien
+        if alien is None or alien.room_id is None:
+            return
+        attackers = {
+            o.crew_id for o in self._orders_in_flight if o.type is OrderType.ATTACK
+        }
+        listed: list[CrewMember] = []
+        threat = 0
+        for c in self.state.crew.values():                  # slots 1-7, in order
+            if not (c.alive and c.room_id == alien.room_id
+                    and c.in_duct == alien.in_duct
+                    and c.health >= constants.CREW_INCAPACITATED_BELOW):
+                continue
+            listed.append(c)
+            if c.id not in attackers:
+                continue
+            if self.effective_composure(c) >= constants.HUNT_ROLL_COMPOSURE:
+                threat += 1
+            first = next((it for it in self.state.items.values()
+                          if it.holder == c.id), None)       # $82E3 in order
+            if first is not None and first.type_id == "fire_extng":
+                threat += 1
+        threat += alien.damage // constants.AGGRESSION_DAMAGE_DIVISOR
+        if self.rng.randrange(constants.ALIEN_ROLL_SIDES) >= threat:
+            return                                          # $4CB0 clear_char_action
+        alien.provoked = alien.hunting = True               # $4CB5 / $4CB8
+        # `raise_crowd_fear ($4CE8)`: the first three listed, composure 1-9, +1.
+        for c in listed[:3]:
+            if 0 < c.fear < constants.COMPOSURE_MAX:
+                c.bump_fear(1)
+        # `$4CC6 JSR alien_ai_dispatch`: with `$64B4` set, `$89AF` skips
+        # `guard_6562` and the chooser runs now.
+        begin_alien_action(self.ship, alien, self.rng, self.state)
+
     def _action_delay_for(self, crew: CrewMember) -> int:
         """`compute_action_delay ($4042)`'s value for this crew member."""
         return constants.action_delay(self._slot_of(crew), crew.health)
@@ -635,6 +870,7 @@ class OrderMixin(SimulationState):
     def _process_orders(self) -> None:
         """Consume the order queue for one tick, re-queuing the survivors."""
         pending = list(self._orders)
+        self._orders_in_flight = pending
         self._orders.clear()
         outcomes: list[tuple[Order, OrderOutcome]] = []
         for order in pending:
@@ -690,13 +926,46 @@ class OrderMixin(SimulationState):
         )
         if grille is None or not grille.is_open:
             return OrderOutcome.BLOCKED
-        entering = not crew.in_duct
-        crew.in_duct = entering
-        if entering and crew.fear >= constants.DUCT_ENTRY_COMPOSURE_GATE:
-            # [C $737E-$738D] Going in costs one composure — but only if there
-            # is any to lose (`$7381 CMP #$02 / BCC`). Staying inside then
-            # *raises* it each tick (`$729C`, D-059: hiding is reassuring), so
-            # the two are not in conflict. Coming back out costs nothing.
+        # The crossing is a move (`$650C` = 0, target `room + $80`): it lands
+        # when the countdown runs out, through `dispatch_char_action $7244`.
+        if crew.step_timer > 0:
+            return OrderOutcome.IN_TRANSIT
+        took = self._low_composure_turn(crew)           # $5170 first (DISC-341)
+        if took is not None:
+            return took
+        if crew.in_duct:
+            # **[C $7271-$72A2] DISC-340 - coming out.** A room already
+            # holding 3 surfaced slots refuses the move (`$728F`, 32 passes);
+            # otherwise `$7297 LDA $6501,Y / BNE` then `$729C ADC #$01 / $72A2
+            # STA $7D55,Y`: leaving the ducts gives +1 composure, uncapped.
+            if self._surfaced_slots_in(crew.room_id) >= constants.DISPATCH_ROOM_FULL:
+                crew.step_timer = constants.REFUSED_MOVE_TICKS
+                return OrderOutcome.IN_TRANSIT
+            crew.in_duct = False
+            crew.fear += 1
+            return OrderOutcome.COMPLETED
+        # **[C $7337-$738D] DISC-340 - going in.** Refused (`$728F`, 32 passes)
+        # when another crew member with health >= 2 is already in the ducting
+        # there (`$7337-$735B`), or when the effective composure is below 2
+        # (`$7366 LDA $6571,Y / CMP #$02 / BCS`). The entry costs 1 only when
+        # the effective composure is >= 2 and the base is not 0 (`$737E-$738D`).
+        # The same `$7337-$735B` slot scan as a duct step: a body lying in
+        # that cell is found (`$7352 STY $6509`, DISC-362) until someone up
+        # turns up later in slot order and refuses the entry.
+        blocked = False
+        for c in self.state.crew.values():
+            if c is crew or not c.in_duct or c.room_id != crew.room_id:
+                continue
+            if c.health >= constants.CREW_INCAPACITATED_BELOW:
+                blocked = True
+                break
+            self.state.corpse_found = c.id
+        effective = self.effective_composure(crew)
+        if blocked or effective < constants.DUCT_ENTRY_COMPOSURE_GATE:
+            crew.step_timer = constants.REFUSED_MOVE_TICKS
+            return OrderOutcome.IN_TRANSIT
+        crew.in_duct = True
+        if crew.fear > 0:
             crew.bump_fear(-constants.DUCT_ENTRY_COMPOSURE_COST)
         return OrderOutcome.COMPLETED
     def _action_base_ticks(self, order: Order, crew: CrewMember) -> int:
@@ -712,6 +981,8 @@ class OrderMixin(SimulationState):
         """
         if order.type is OrderType.REMOVE_GRILL:
             return constants.grille_action_ticks(self._slot_of(crew))
+        if order.type is OrderType.ATTACK_ANDROID:
+            return constants.ATTACK_ANDROID_TICKS                 # $5422, flat
         if order.type in (OrderType.ATTACK, OrderType.USE):
             return constants.ATTACK_ACTION_TICKS
         return constants.MOVE_ACTION_TICKS

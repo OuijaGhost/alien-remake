@@ -75,7 +75,7 @@ def test_every_pulse_clip_is_a_whole_number_of_beats() -> None:
         divider = K.heartbeat_divider(composure)
         pcm = sfx.render("heartbeat", sample_rate=rate, composure=composure)
         samples = len(pcm) // 2
-        per_beat = round(divider * rate / sfx.IRQ_HZ)
+        per_beat = round((divider + 1) * rate / sfx.PLAY_IRQ_HZ)   # DISC-359
         assert samples % per_beat == 0, (
             f"heartbeat@{divider}: {samples} samples is "
             f"{samples / per_beat:.3f} beats — the loop seam falls mid-beat"

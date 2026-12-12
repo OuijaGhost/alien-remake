@@ -108,6 +108,46 @@ class GameState:
     #: stow while the slot is occupied). This is why crew turn up in the ducts
     #: after an attack.
     stowed_crew_id: str | None = None
+    #: **[C $64FB] the selected character**, as the game rules read it
+    #: (`$8CE1 CPY $64FB`, `$8D29 LDY $64FB`: DISC-333). The control panel
+    #: (`core.menu.Menu.selected_crew`) writes it; None = nobody selected.
+    selected_crew_id: str | None = None
+    #: **[C $64A9,X] the "just collapsed" flags (DISC-338).** Set when a wound
+    #: leaves a crew member below 2 health (`$421B` the Alien, `$53A4` the
+    #: android, `$4A0C`/`$4A39` the explosion); consumed when a witness's turn
+    #: starts beside the body (`$47D4`, `$5A05`).
+    just_collapsed: set[str] = field(default_factory=set)
+    #: **[C $64CD] the revealed android has just struck (DISC-347).** Set by
+    #: its wound (`$5345`), cleared at the start of its next turn (`$52F1`).
+    #: While set, the ATTACK row aims at the android (`$844C`, `$53E6`).
+    android_struck: bool = False
+    #: **[C $656E/$656F] the tracker readings (DISC-348).** For each tracker
+    #: held in hand that reads nothing, its holder's (room, in-duct) -
+    #: written by `check_6562 $8E39` on every `$6517` pass. Crew standing
+    #: there start a turn (`$48BA`), and a surfaced actor in such a room
+    #: gets +1 effective composure (`$4856-$4870`).
+    tracker_readings: list[tuple[str, bool]] = field(default_factory=list)
+    #: **[C $64CE] the engine-fire counter (DISC-354).** `mainloop_sub_5684`
+    #: does `INC $64CE / BNE rts`: the fire burns on the pass it wraps to 0.
+    #: New-game init zeroes it (`$65A9`), so the first burn is pass 256.
+    fire_counter: int = 0
+    #: **[C $7352/$595A] DISC-362 - the body-discovery notice.**
+    #: `corpse_found` is `$6509`: set when a character steps along the ducts
+    #: into a cell where an incapacitated crew member lies. The panel's
+    #: `draw_corpse_notice` consumes it into `corpse_viewer`/`corpse_body`
+    #: (`$64DA`/`$64DB`) for whoever is selected, and redraws it whenever
+    #: that viewer is selected again, until the viewer next acts (`$724F`).
+    corpse_found: str | None = None
+    #: **[C $4730/$8AF6] DISC-364 - "<room> Grille bursts open" on row 23.**
+    #: The room whose grille a crew member just removed, shown to a witness on
+    #: the other side; blanked by the Alien's next ordinary turn (`$8AE4`).
+    grille_witness_room: str | None = None
+    #: **[C $5616/$5BB3/$5C0C] DISC-365.** Raised with a banner the ROM shows
+    #: inside a blocking `delay_long`; the app freezes the game for it under
+    #: ORIGINAL and clears it either way.
+    freeze_request: bool = False
+    corpse_viewer: str | None = None
+    corpse_body: str | None = None
     #: **[C $52D7] `$64CC`** — a character slot locked out of selection.
     #: `$52D4 LDA $7214 / STA $64CC` writes it on the android's **reveal** path
     #: (and recolours the background, `$52DA STA $D021`). `$7214` holds the

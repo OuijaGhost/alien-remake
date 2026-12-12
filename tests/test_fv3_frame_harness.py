@@ -914,3 +914,14 @@ def test_every_panel_row_carries_its_own_tables_band_colour() -> None:
         import pygame
 
         pygame.quit()
+
+
+
+def test_the_damage_readout_is_the_roms_two_characters() -> None:
+    """**[C $8EEF] DISC-361.** 5 x damage while it fits; past 19 the tens
+    digit runs on into the next screen codes rather than clamping at 99."""
+    from alien_remake.render.play import damage_digits
+
+    assert [damage_digits(d) for d in (0, 1, 7, 19)] == ["00", "05", "35", "95"]
+    assert [damage_digits(d) for d in (20, 21, 22, 31)] == [":0", ":5", ";0", "?5"]
+    assert damage_digits(34) == "A0"        # $B0 + 17 = $C1, 'A' in the bank

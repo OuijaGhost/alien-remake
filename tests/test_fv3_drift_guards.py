@@ -73,7 +73,7 @@ def test_item_attack_damage_table() -> None:
     assert dmg["elctrc_prd"] == 1    # [C $4976] CMP #$06 / BCC -> INC $7D45
     assert dmg["incineratr"] == 1
     assert dmg["spanner"] == 1       # [C $498D] CMP #$12 / BCS
-    assert dmg["laser_pist"] == 1
+    assert dmg["laser_pist"] == 2  # DISC-344: $4B17 INC then $497A INC
     # D-033 corrected the tracker 0 -> 1: `$49B5` falls through to `$497A`.
     assert dmg["tracker"] == 1
     assert dmg["net"] == 0           # no wound, but it entangles (below)
@@ -343,8 +343,14 @@ def _fire_sim():
     crew = next(c for c in sim.state.crew.values() if c.alive)
     room = crew.room_id
     assert room is not None
+    # DISC-360: FIGHT FIRE reads the character's first HELD object.
+    for it in sim.state.items.values():
+        if it.holder == crew.id:
+            it.holder, it.room_id = None, room
+    crew.carried[:] = []
     ext = next(i for i in sim.state.items.values() if i.type_id == "fire_extng")
-    ext.room_id, ext.holder = room, None
+    ext.room_id, ext.holder = None, crew.id
+    crew.carried.append(ext.id)
     sim.state.room_alarm[room] = 1
     sim.state.room_damage[room] = 7
     return sim, crew, room, ext
@@ -397,10 +403,33 @@ def test_fight_fire_needs_an_extinguisher_within_reach() -> None:
     from alien_remake.core.special_options import SpecialOption, SpecialOptionType
 
     sim, crew, room, ext = _fire_sim()
-    ext.room_id, ext.holder = None, "nobody"          # out of reach
+    ext.room_id, ext.holder = room, None              # on the floor: not held
+    crew.carried[:] = []
     assert not sim.apply_special_option(
         SpecialOption(SpecialOptionType.FIGHT_FIRE, crew_id=crew.id)
     )
+    assert sim.state.room_alarm.get(room) == 1
+
+
+def test_fight_fire_reads_only_the_first_held_object() -> None:
+    """**[C $45BA/$5890] DISC-360.** The fourth extinguisher (instance 11)
+    is outside the 8-10 gate, and a held extinguisher behind a
+    lower-numbered held item is never found."""
+    from alien_remake.core.special_options import SpecialOption, SpecialOptionType
+
+    sim, crew, room, ext = _fire_sim()
+    items = list(sim.state.items.values())
+    ext.holder = None
+    fourth = items[11]
+    assert fourth.type_id == "fire_extng"
+    fourth.holder, fourth.room_id = crew.id, None
+    assert not sim.apply_special_option(
+        SpecialOption(SpecialOptionType.FIGHT_FIRE, crew_id=crew.id))
+    fourth.holder = None
+    ext.holder = crew.id
+    items[0].holder, items[0].room_id = crew.id, None   # an electric prod first
+    assert not sim.apply_special_option(
+        SpecialOption(SpecialOptionType.FIGHT_FIRE, crew_id=crew.id))
     assert sim.state.room_alarm.get(room) == 1
 
 
@@ -460,7 +489,7 @@ def test_one_current_character_at_a_time() -> None:
 #: placeholder needs a `PV-nn` entry in `todo.md` before the count is raised
 #: here. If it fails because the count went *down*, that is good news: lower
 #: the number and tick the PV item.
-_PLACEHOLDER_BUDGET = 42
+_PLACEHOLDER_BUDGET = 35  # PV-40..PV-45 filed; stale prose closed 2026-12-10 (Z1)
 
 
 def _placeholder_count() -> int:
@@ -525,7 +554,8 @@ def test_cursor_repeat_has_no_initial_delay_and_runs_at_loop_rate() -> None:
     rate = PygameRenderer._JOY_REPEAT_RATE
     assert PygameRenderer._JOY_REPEAT_DELAY == rate, "no initial delay in the ROM"
     # And the resulting cadence tracks the main loop, not a hand-picked feel.
-    assert _FRAME_HZ / rate == pytest.approx(constants.MAIN_LOOP_HZ, rel=0.1)
+    # DISC-358: the mean, not a whole-frame rounding of it.
+    assert _FRAME_HZ / rate == pytest.approx(constants.JOY_REPEAT_HZ, rel=1e-9)
 
 # --- PV-34: one clock, one pending action (D-168) ----------------------------
 
@@ -627,11 +657,14 @@ def test_title_card_timings_are_computed_from_the_delay_loop() -> None:
     delay_long_s = cycles / 985_248                   # PAL
     assert delay_long_s == pytest.approx(3.128, abs=1e-3)
 
-    assert constants.TITLE_TICKS == round(8 * delay_long_s * constants.TICK_HZ)
-    assert constants.TITLE_LETTER_TICKS == round(delay_long_s * constants.TICK_HZ)
-    # Five letters must be on screen before the card ends, with time to spare
-    # for the three trailing delays.
-    assert 5 * constants.TITLE_LETTER_TICKS < constants.TITLE_TICKS
+    # DISC-356: that is the CPU-only count. With the IRQ, music and sprite DMA
+    # the oracle measures the eight calls at 27,531,022 phi2 - about 11% more.
+    measured_s = 27_531_022 / 985_248
+    assert measured_s / (8 * delay_long_s) == pytest.approx(1.117, abs=0.01)
+    assert constants.TITLE_TICKS == round(measured_s * constants.TICK_HZ) == 220
+    assert constants.TITLE_LETTER_TICKS == 28
+    assert constants.TITLE_REVEALED_TICKS == 138
+    assert constants.TITLE_REVEALED_TICKS < constants.TITLE_TICKS
 
 
 def test_portrait_slots_are_the_roms_own_arithmetic() -> None:

@@ -24,8 +24,15 @@ A counter the ROM decrements once per main-loop pass. The number means *N passes
 | `ALIEN_PURSUIT_TICKS` | 20 | 2.5 s | how long it keeps chasing | a counter reload |
 | `ALIEN_NET_ENTANGLE_TICKS` | 80 | 10.1 s | how long the net holds it | a counter reload |
 | `ALIEN_ENCOUNTER_HOLD_TICKS` | 40 | 5.1 s | the pause on meeting the crew | a counter reload |
+| `REFUSED_MOVE_TICKS` | 32 | 4.1 s | the wait before a refused move is tried again | a counter reload |
+| `ATTACK_ANDROID_TICKS` | 45 | 5.7 s | an attack on the android before it lands | a counter reload |
+| `ANDROID_REVEAL_TICKS` | 2 | 0.3 s | the android's first attack after it is found out | a counter reload |
+| `ANDROID_ATTACK_TICKS` | 50 | 6.3 s | the android's turns while it attacks | a counter reload |
+| `ALIEN_SELECTED_MEETING_TICKS` | 20 | 2.5 s | the wait before it attacks the selected character | a counter reload |
 | `ALIEN_VENT_STUN_TICKS` | 120 | 15.2 s | how long a venting stuns it | a counter reload |
 | `JONES_MOVE_TICKS` | 40 | 5.1 s | the cat changing rooms | a counter reload |
+| `JONES_START_TICKS` | 100 | 12.7 s | the cat's first move | the new-game template's `$657F` (DISC-363) |
+| `ALIEN_OPENING_TICKS` | 10 | 1.3 s | the Alien's first move | `$5053 LDA #$0A / STA $64EE` (DISC-363) |
 | `JONES_WALK_TICKS` | 5 | 0.6 s | the cat's walk animation step | presentation, not a rule |
 | `PANIC_WANDER_TICKS` | 40 | 5.1 s | a panicking crew member wandering | a counter reload |
 | `FIRE_SPREAD_EVERY_TICKS` | 256 | 32.5 s | how often an unfought fire eats another point | [C $5684] `INC $64CE / BNE rts` - it fires on the byte wrapping, so 256 passes exactly. A pure loop count, and the one that decides whether a fire is a crisis or a nuisance |
@@ -40,12 +47,13 @@ The number encodes a wall-clock duration: a blocking `delay_long` (3.128 s on PA
 | `AUTO_DESTRUCT_TICKS` | 2550 | 323.4 s | the whole self-destruct countdown | **the hard one.** Mechanically it is 10 wraps of a 255 counter, so it looks like a loop count - but the game *says* NINE MINUTES on screen, and a player who takes an hour over nine minutes' worth of turns has been told something untrue. Re-pacing turns makes this either trivial or unsurvivable, and it is a judgement, not a bug |
 | `AUTO_DESTRUCT_SUBTICKS` | 255 | 32.3 s | one wrap of the countdown byte | [C $5A39] `LDA #$FF` - the reload the ten wraps are made of |
 | `AUTO_DESTRUCT_MINUTES` | 9 | - | the number the game says out loud | the announced figure, which is what makes the countdown a promise about real time rather than about turns |
-| `NOTICE_TICKS` | 12 | 1.5 s | how long a row-24 banner is held | [C $561C] one blocking `delay_long`; the remake cannot block, so it holds the banner for the equivalent instead. A reading time |
-| `TITLE_TICKS` | 197 | 25.0 s | the whole title card | eight `delay_long`s = 25.0 s PAL. Front end, so T3 need not answer for it - but it is why the skip exists |
-| `TITLE_LETTER_TICKS` | 25 | 3.2 s | the gap between title letters | one `delay_long` = 3.128 s PAL |
-| `TITLE_REVEALED_TICKS` | 100 | 12.7 s | when the fifth letter has landed | four letter gaps; the point the skip fast-forwards to |
-| `OPENING_TICKS` | 49 | 6.2 s | the opening death notice | [C $50B8/$50BB] two `delay_long`s = 6.256 s. A reading time |
-| `INTRO_LEGEND_TICKS` | 197 | 25.0 s | the deck-plan key and sound legend | `delay_long`-paced, and a reading time |
+| `NOTICE_TICKS` | 28 | 3.6 s | how long a row-24 banner is held | [C $561C] one `delay_long` in play, 3.5 s: ORIGINAL freezes the game that long under the ROM's blocking banners, UPDATED holds them while it runs (DISC-365) |
+| `TITLE_TICKS` | 220 | 27.9 s | the whole title card | eight `delay_long`s = 27.94 s measured (DISC-356). Front end, so T3 need not answer for it - but it is why the skip exists |
+| `TITLE_DELAY_LONG_TICKS` | 27.54504950682468 | 3.5 s | one `delay_long` on the title card, unrounded | 27,531,022 phi2 / 8 measured in the oracle (DISC-356) |
+| `TITLE_LETTER_TICKS` | 28 | 3.6 s | the gap between title letters | one `delay_long` on the title card = 3.49 s measured (DISC-356) |
+| `TITLE_REVEALED_TICKS` | 138 | 17.5 s | when the fifth letter has landed | five `delay_long`s (the A waits for one too); the point the skip fast-forwards to |
+| `OPENING_TICKS` | 55 | 7.0 s | the opening death notice | [C $50B8/$50BB] two `delay_long`s = 6.94 s measured. A reading time |
+| `INTRO_LEGEND_TICKS` | 221 | 28.0 s | the deck-plan key and sound legend | eight `delay_long`s = 27.98 s measured; a reading time |
 | `LOADING_MENU_TICKS` | 111 | 14.1 s | the GREEN VALLEY spiral | [C-live] measured at ~14.1 s against the real disk - BASIC's POKE loop is genuinely that slow |
 | `LOADING_PLAY_TICKS` | 20 | 2.5 s | the PLUG JOYSTICK card | [?] not paced by the ROM at all: it shows while the loader reads the next file, so its length is drive I/O. Left at a plausible 3 s |
 | `EXIT_ADVERT_TICKS` | 25 | 3.2 s | the ONE-STEP DEALER advert | [C EXITO 1100] `FOR XX=1TO3000` before `SYS 64738` |
@@ -64,8 +72,11 @@ Under player-paced turns these stop being the pacing; the turn is.
 |---|---|---|---|---|
 | `TICK_HZ` | 7.886 | - | the simulation's tick rate | the measured main-loop rate; every LOOP_COUNT below is counted against this and nothing else |
 | `MAIN_LOOP_HZ` | 7.886 | - | the ROM's own main-loop rate | measured on real hardware; also the cursor's repeat rate, which is why the sound debounce is derived from it |
-| `ANIM_HZ` | 6.666666666666667 | - | the sprite-animation rate | the 60 Hz jiffy divided by the ROM's 9-jiffy animation divider |
+| `JOY_REPEAT_HZ` | 7.829 | - | a held direction's repeat rate | one step a pass, measured on the menus in the oracle (DISC-358) |
+| `ANIM_HZ` | 6.538888888888889 | - | the sprite-animation rate | the in-play jiffy divided by the ROM's 9-jiffy animation divider |
 | `JIFFY_HZ` | 60.0 | - | the C64's IRQ rate | a fact about the machine, not about the game |
+| `PAL_PHI2_HZ` | 985248 | - | the PAL CPU clock | 985,248 Hz; converts measured phi2 counts to seconds |
+| `PLAY_JIFFY_HZ` | 58.85 | - | the jiffy rate the game's handler actually sees in play | measured in the oracle: ~2% of jiffies are lost at $EA7E (DISC-355) |
 | `IRQ_JIFFIES_PER_ANIM_TICK` | 9 | - | jiffies per animation step | the divider between the two rates above |
 | `SCREEN_FX_CHARS_PER_TICK` | 16 | - | the `screen_fx` typewriter's pace | not the original at all - the divider between the tick rate and how fast the boot/title/ending reveal types out, one character at a time |
 

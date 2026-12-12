@@ -362,7 +362,9 @@ class GameFlow:
         """
         if self.screen is not Screen.TITLE:
             return 5
-        return min(5, self._screen_ticks // constants.TITLE_LETTER_TICKS + 1)
+        # DISC-356: `$5E8E delay_long` comes before the A, so letter k lands
+        # after k calls.
+        return min(5, int(self._screen_ticks / constants.TITLE_DELAY_LONG_TICKS))
 
     def handle(self, event: InputEvent) -> None:
         """Route one input event through the current screen's transitions.

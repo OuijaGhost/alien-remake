@@ -332,12 +332,14 @@ def test_tracker_alarm_is_a_pulse_train_at_the_roms_divider() -> None:
         (0xA9, 0x12, 0x8D, 0x03, 0x4D)
     )
     assert sfx.TRACKER_DIVIDER == 0x12
-    assert sfx.TRACKER_PERIOD_S == pytest.approx(0.30, abs=1e-6)
+    # DISC-359: reloaded on the wrap below zero (19 jiffies) at the in-play
+    # jiffy rate (DISC-355).
+    assert sfx.TRACKER_PERIOD_S == pytest.approx(19 / 58.85, abs=1e-6)
     pcm = sfx.render_pulse(
         sfx.TRACKER_VOICE_SETUP, sfx.TRACKER_VOICE, sfx.TRACKER_CONTROL_ON,
         sfx.TRACKER_DIVIDER, periods=3, sample_rate=22_050,
     )
-    assert len(pcm) // 2 == 3 * int(0.30 * 22_050)
+    assert len(pcm) // 2 == 3 * round(19 * 22_050 / 58.85)
 
 
 def test_heartbeat_rate_is_the_roms_composure_ladder() -> None:
@@ -383,7 +385,7 @@ def test_the_tracker_ping_is_a_looped_pulse_not_a_per_detection_cue() -> None:
     rom = _prg()
     assert rom[0x4D03 - _LOAD_ADDR] == 0x12
     assert sfx.TRACKER_DIVIDER == 0x12
-    assert sfx.TRACKER_PERIOD_S == pytest.approx(0x12 / sfx.IRQ_HZ)
+    assert sfx.TRACKER_PERIOD_S == pytest.approx((0x12 + 1) / sfx.PLAY_IRQ_HZ)
 
     sim = Simulation(rng=random.Random(3))
     user = next(c for c in sim.state.crew.values() if c.alive)
@@ -709,7 +711,8 @@ def test_taking_an_item_makes_the_crew_member_busy() -> None:
     item = next(i for i in sim.state.items.values() if i.room_id == crew.room_id)
     crew.step_timer = 0
     sim._apply_order(Order(crew.id, OrderType.GET_ITEM, item.id))
-    assert crew.step_timer > 0, "acting should cost time"
+    # DISC-345: GET never touches `$64EE,Y` - taking an item costs no time.
+    assert crew.step_timer == 0
 
 
 # --- P2-15: the intro filter, settled by a live capture ----------------------
@@ -1718,7 +1721,8 @@ def test_only_a_destroyed_ship_runs_the_breach_animation() -> None:
 
     # A room reaching exactly 20 does ($565C).
     sim2 = Simulation(rng=random.Random(1))
-    room = next(iter(sim2.ship.rooms))
+    assert sim2.state.alien is not None
+    room = next(r for r in sim2.ship.rooms if r != sim2.state.alien.room_id)  # DISC-336: not the Alien's room, which it corrodes this pass
     sim2.state.room_damage[room] = constants.HULL_BREACH_THRESHOLD
     sim2.advance()
     assert sim2.state.phase is GamePhase.LOST
@@ -1797,9 +1801,10 @@ def test_the_opening_notice_holds_for_two_delay_longs() -> None:
     assert rom[0x50BB - _LOAD_ADDR : 0x50BE - _LOAD_ADDR] == bytes((0x20, 0x1C, 0x56))
     assert rom[0x50BE - _LOAD_ADDR] == 0x60      # RTS — no third delay
 
-    delay_long_s = 3.128                          # D-172, computed from $561E
-    assert OPENING_TICKS == round(2 * delay_long_s * TICK_HZ)
-    assert OPENING_TICKS == 49
+    # DISC-356: measured in the oracle, not the CPU-only 3.128 s per call.
+    pair_s = 6_839_129 / 985_248
+    assert OPENING_TICKS == round(pair_s * TICK_HZ)
+    assert OPENING_TICKS == 55
 
 
 def test_the_heartbeat_loop_is_not_restarted_when_the_rate_is_unchanged() -> None:
@@ -1861,3 +1866,23 @@ def test_the_heartbeat_loop_is_not_restarted_when_the_rate_is_unchanged() -> Non
             type(r)._heartbeat_sound = original  # type: ignore[assignment]
     finally:
         r.close()
+
+
+def test_the_engine_fire_burns_when_its_counter_wraps() -> None:
+    """**[C $5684] DISC-354.** `INC $64CE / BNE rts`: from new-game init (0)
+    the first burn is on pass 256, not on the first pass."""
+    import random
+
+    from alien_remake.core import constants, gamedata_snapshot
+    from alien_remake.core.sim import Simulation
+
+    sim = Simulation(rng=random.Random(0))
+    sim.state.alien = None
+    room = gamedata_snapshot.ROOM_SLUGS[constants.FIRE_ROOM_INDICES[0]]
+    sim.state.room_alarm[room] = True
+    before = sim.state.room_damage.get(room, 0)
+    for _ in range(255):
+        sim.advance()
+    assert sim.state.room_damage.get(room, 0) == before
+    sim.advance()
+    assert sim.state.room_damage.get(room, 0) == before + 1

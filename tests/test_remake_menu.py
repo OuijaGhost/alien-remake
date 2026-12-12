@@ -457,9 +457,12 @@ def test_attack_menu_entry_actually_resolves() -> None:
     entries = crew_entries(sim, crew_id)
     entry = next(e for e in entries if e.label == "Attack")
     assert entry.order is not None
+    crew.step_timer = 0                       # DISC-344: carried out at expiry
     outcome = sim._apply_order(entry.order)
 
-    assert outcome is OrderOutcome.COMPLETED
+    # DISC-344: with nothing in hand the ROM clears the order with no effect.
+    expected = OrderOutcome.BLOCKED if crew.holding is None else OrderOutcome.COMPLETED
+    assert outcome is expected
     assert sim.state.alien.damage >= before
 
 
@@ -1041,6 +1044,7 @@ def test_the_selection_gate_is_re_evaluated_every_frame() -> None:
         if other.id != crew_id:
             other.room_id = None          # clear the room so nobody supports
     held.fear = 0
+    sim.char_turn_started(held.id)  # DISC-342: the gates read $6571, cached at turn start
     assert sim.effective_composure(held) == 0
     ctrl.entries()
     assert ctrl.selected_crew is None, "broken and alone -> dropped"
@@ -1220,11 +1224,13 @@ def test_specials_are_refused_when_broken_or_collapsed() -> None:
     mate.in_duct = False
     mate.fear = 6
     broken.fear = 0
+    sim.char_turn_started(broken.id)  # DISC-342: the gates read $6571, cached at turn start
     assert sim.effective_composure(broken) > 0, "the companion props them up..."
     broken.fear = 0
     for other in sim.state.crew.values():
         if other.id != broken.id:
             other.room_id = None
+    sim.char_turn_started(broken.id)
     assert sim.effective_composure(broken) == 0
     assert arm(sim, broken.id) is False
 
@@ -1237,6 +1243,7 @@ def test_specials_are_refused_when_broken_or_collapsed() -> None:
     )
     m2.room_id, m2.in_duct, m2.fear = b2.room_id, False, 4
     b2.fear = 0
+    sim.char_turn_started(b2.id)  # DISC-342: the gates read $6571, cached at turn start
     assert can_be_commanded(sim, b2), "$7768's companion escape still applies"
 
 
@@ -1523,7 +1530,8 @@ def test_both_carried_items_are_listed_with_the_active_one_on_top() -> None:
     rows = [e for e in crew_entries(sim, crew.id) if e.category is MenuCategory.USE]
     assert len(rows) == 2, f"expected both carried items, got {[r.label for r in rows]}"
     assert rows[0].label == "Tracker", "the item in hand belongs on top"
-    assert rows[0].order is not None and rows[0].order.type is OrderType.USE
+    # DISC-345: the in-hand row does nothing but cancel (`$8417`): HOLD.
+    assert rows[0].order is not None and rows[0].order.type is OrderType.HOLD
     assert rows[1].order is not None
     assert rows[1].order.type.name == "SELECT_ITEM"
 
