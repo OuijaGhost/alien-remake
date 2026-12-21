@@ -4,13 +4,15 @@ Kotlin calls the functions at the bottom of this module through Chaquopy. The
 game itself is not here: this runs the project's own app loop
 (:func:`alien_remake.app.run_app`) and :class:`~alien_remake.core.flow.GameFlow`
 unchanged, on a Python thread, with :class:`AndroidBackend` standing in for the
-pygame renderer. The title is drawn by :mod:`alien_remake.render.indexed` and
-its music is the game's own player, emulated live by
-:class:`alien_remake.audio.intro.IntroStream`.
+window. Every screen is drawn by the desktop's own
+:class:`~alien_remake.render.pygame_app.PygameRenderer`, running on
+:mod:`alien_remake.render.pglite` (a numpy stand-in for pygame, proven
+pixel-identical by ``tests/test_pglite_parity.py``); this backend only takes
+its 320x200 field and border after each draw. The title music is the game's
+own player, emulated live by :class:`alien_remake.audio.intro.IntroStream`.
 
-**Proof scope.** Only the title screen is drawn. Any other screen shows a black
-field and its name in the HUD; a tap there goes back to the title so the test
-can be repeated. That loop-back is test scaffolding, not game behaviour.
+**Input is still the proof's.** A tap is the title skip; elsewhere it is
+FIRE. Touch controls for play are the goal's P boxes.
 """
 
 from __future__ import annotations
@@ -22,29 +24,36 @@ import traceback
 from collections import deque
 from pathlib import Path
 
-from alien_remake.app import run_app
-from alien_remake.audio.intro import JIFFY_HZ, IntroStream
-from alien_remake.core.flow import GameFlow, InputEvent, Screen
-from alien_remake.render import c64
-from alien_remake.render.indexed import IndexedFrame, IndexedRenderer
-from alien_remake.render.tiles import load as load_tiles
-from alientools import cli
+from alien_remake.render import pglite
+
+pglite.install()  # before anything imports pygame
+
+from alien_remake.app import run_app  # noqa: E402
+from alien_remake.audio.intro import JIFFY_HZ, IntroLoop  # noqa: E402
+from alien_remake.core.flow import GameFlow, InputEvent, Screen  # noqa: E402
+from alien_remake.render.pygame_app import PygameRenderer  # noqa: E402
+from alien_remake.render.tiles import load as load_tiles  # noqa: E402
+from alientools import cli  # noqa: E402
+
+
+def _argb(rgb: "tuple[int, int, int]") -> int:
+    """An opaque colour as a signed Java int."""
+    r, g, b = (int(v) for v in rgb)
+    return ((0xFF << 24) | (r << 16) | (g << 8) | b) - (1 << 32)
 
 
 class AndroidBackend:
     """:class:`alien_remake.app.AppRenderer` for a phone: frames out, taps in."""
 
-    def __init__(self, renderer: IndexedRenderer) -> None:
+    def __init__(self, renderer: PygameRenderer) -> None:
         self._renderer = renderer
-        self._frame = IndexedFrame()
         self._lock = threading.Lock()
         self._events: list[InputEvent] = []
         self._latest: bytes | None = None
         self._seq = 0
         self._quit = False
-        self.stress = False
         self.screen_name = ""
-        self.border = c64.BLACK
+        self.border = _argb((0, 0, 0))
         self._draw_ms: deque[float] = deque(maxlen=60)
         self._frame_at: deque[float] = deque(maxlen=61)
 
@@ -60,33 +69,28 @@ class AndroidBackend:
         return events
 
     def poll_orders(self) -> list:  # type: ignore[type-arg]
-        return []
+        return self._renderer.poll_orders()
 
     def poll_special_options(self) -> list:  # type: ignore[type-arg]
-        return []
+        return self._renderer.poll_special_options()
 
     def draw(self, flow: GameFlow) -> None:
         t0 = time.perf_counter()
-        frame = self._frame
-        if flow.screen is Screen.TITLE:
-            self._renderer.draw_title(frame, flow.title_letters_shown)
-        else:
-            frame.pixels.fill(c64.BLACK)
-            frame.border = c64.BLACK
-        if self.stress:
-            self._renderer.draw_cells(frame, self._seq)
-        data = frame.tobytes()
+        r = self._renderer
+        r.draw(flow)
+        data = r._surface.rgb.tobytes()  # 320x200 RGB, row-major
+        border = _argb(r._last_border)
         t1 = time.perf_counter()
         with self._lock:
             self._latest = data
             self._seq += 1
-            self.border = frame.border
+            self.border = border
             self.screen_name = flow.screen.name
             self._draw_ms.append((t1 - t0) * 1000.0)
             self._frame_at.append(t1)
 
-    def play_sound_cues(self, state: object) -> tuple[str, ...]:
-        return ()
+    def play_sound_cues(self, state: object) -> object:
+        return self._renderer.play_sound_cues(state)  # type: ignore[arg-type]
 
     def idle(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -121,7 +125,8 @@ class AndroidBackend:
 _backend: AndroidBackend | None = None
 _flow: GameFlow | None = None
 _error: str | None = None
-_music: IntroStream | None = None
+_music: IntroLoop | None = None
+_music_on = False
 _music_ratio: deque[float] = deque(maxlen=30)
 _underruns = 0
 
@@ -157,18 +162,13 @@ def start(work_dir: str, nib_path: str) -> str:
     prg = _find_alien_prg(work, Path(nib_path))
     t1 = time.perf_counter()
     tiles = load_tiles(prg)
-    _backend = AndroidBackend(IndexedRenderer(tiles))
+    renderer = PygameRenderer(scale=1, tiles=tiles, intro_wav=None,
+                              reference_dir=work / "no-supplied-art")
+    _backend = AndroidBackend(renderer)
     _flow = GameFlow()
-    _flow.screen = Screen.TITLE
-    _music = IntroStream(prg)
+    _music = IntroLoop(prg, cache_dir=work / "music")
     threading.Thread(target=_run, args=(_flow, _backend), daemon=True).start()
     return f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
-
-
-def palette() -> list[int]:
-    """The Colodore palette as ARGB ints, for the host's index -> colour map."""
-    # Signed, as a Java int holds it: opaque alpha sets the sign bit.
-    return [((0xFF << 24) | (r << 16) | (g << 8) | b) - (1 << 32) for r, g, b in c64.PALETTE]
 
 
 def take_frame(last_seq: int) -> "tuple[int, bytes | None, int]":
@@ -176,39 +176,70 @@ def take_frame(last_seq: int) -> "tuple[int, bytes | None, int]":
     return _backend.take(last_seq)
 
 
-def border() -> int:
-    return _backend.border if _backend is not None else c64.BLACK
-
-
 def tap() -> None:
-    """One finger: the title card's skip (`ABANDON`, Escape on the desktop)."""
+    """One finger: the title skip (`ABANDON`) on the title, FIRE elsewhere.
+
+    Interim input until the P boxes: enough to walk the front end.
+    """
     if _backend is None or _flow is None:
         return
-    if _flow.screen is Screen.TITLE:
-        _backend.push(InputEvent.ABANDON)
-    else:
-        # Test scaffolding, not the game: go back and run the title again.
-        _flow._screen_ticks = 0
-        _flow.screen = Screen.TITLE
+    _backend.push(
+        InputEvent.ABANDON if _flow.screen is Screen.TITLE else InputEvent.FIRE
+    )
+
+
+def send(event_name: str) -> bool:
+    """Test hook: push one `InputEvent` by name (``adb shell am broadcast``).
+
+    Debug builds only (the receiver is registered in `MainActivity` when the
+    app is debuggable). Goes through the same queue a touch will.
+    """
+    if _backend is None:
+        return False
+    try:
+        event = InputEvent[event_name.upper()]
+    except KeyError:
+        return False
+    _backend.push(event)
+    return True
+
+
+def screen() -> str:
+    return _flow.screen.name if _flow is not None else ""
 
 
 def toggle_stress() -> bool:
-    """Two fingers: add a full 1000-cell redraw to every frame (measuring)."""
-    if _backend is None:
-        return False
-    _backend.stress = not _backend.stress
-    return _backend.stress
+    """Two fingers. The proof's stress redraw is gone: the real renderer now
+    draws every screen, so the play screen is the load to measure."""
+    return False
 
 
-def music_chunk(jiffies: int) -> bytes:
-    """The next ``jiffies`` of the title tune, emulated now, as 16-bit PCM."""
+def music_chunk(jiffies: int) -> "bytes | None":
+    """The next ``jiffies`` of the title tune as 16-bit PCM, or None for silence.
+
+    Scoped as the desktop scopes it (`AudioMixin._INTRO_MUSIC_SCREENS`): only
+    on the title and selection screens, and from the first sample each time
+    it starts again. After the first launch it is read from the loop cut
+    cached on the phone, so nothing is emulated (see `IntroLoop`).
+    """
+    global _music_on
     assert _music is not None
+    screen = _flow.screen if _flow is not None else None
+    want = screen in PygameRenderer._INTRO_MUSIC_SCREENS
+    if not want:
+        _music_on = False
+        return None
+    if not _music_on:
+        _music.restart()
+        _music_on = True
     t0 = time.perf_counter()
-    for _ in range(jiffies):
-        _music.step()
-    data = _music.take_pcm16()
+    # First launch only: until the loop is cut and cached (~3.5 min of title
+    # music) the emulator shares the interpreter lock with every frame, and
+    # the title and selection draw at ~20-24 fps. Making it wait for each
+    # frame instead was measured slower (18-19 fps), so it is left alone.
+    data = _music.take(jiffies)
     spent = time.perf_counter() - t0
-    if spent > 0:
+    if spent > 0 and _music.emulating:
         _music_ratio.append((jiffies / JIFFY_HZ) / spent)
     return data
 
@@ -230,9 +261,13 @@ def stats() -> str:
     if _backend is None:
         return "starting"
     ratio = sum(_music_ratio) / len(_music_ratio) if _music_ratio else 0.0
+    music = (
+        "music off" if not _music_on
+        else f"music emulating x{ratio:.1f}" if _music is not None and _music.emulating
+        else "music looped"
+    )
     return (
         f"{_backend.screen_name}  loop {_backend.loop_fps():.1f} fps  "
-        f"draw {_backend.draw_ms():.2f} ms  music x{ratio:.1f} realtime"
+        f"draw {_backend.draw_ms():.2f} ms  {music}"
         f"  underruns {_underruns}"
-        f"{'  STRESS' if _backend.stress else ''}"
     )

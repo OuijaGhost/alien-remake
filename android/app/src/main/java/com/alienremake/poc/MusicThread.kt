@@ -6,10 +6,10 @@ import android.media.AudioTrack
 import com.chaquo.python.PyObject
 
 /**
- * Plays the title tune as Python emulates it: the game's own 6502 player and
- * the SID model, six jiffies (100 ms) at a time, streamed into an AudioTrack.
- * Nothing is pre-rendered. If Python cannot keep up the track underruns, and
- * the HUD shows the count.
+ * Plays the title tune six jiffies (100 ms) at a time from Python's
+ * `music_chunk`: the game's own player emulated live on the first launch,
+ * then the loop cut it cached. `null` means the screen has no music: the
+ * track is stopped and its buffer dropped at once, as the desktop stops.
  */
 class MusicThread(private val py: PyObject) : Thread("music") {
     @Volatile var paused = false
@@ -45,8 +45,17 @@ class MusicThread(private val py: PyObject) : Thread("music") {
                 sleep(50)
                 continue
             }
+            val chunk = py.callAttr("music_chunk", 6)
+            if (chunk == null) {
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.pause()
+                    track.flush()
+                }
+                sleep(30)
+                continue
+            }
             if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-            val pcm = py.callAttr("music_chunk", 6).toJava(ByteArray::class.java)
+            val pcm = chunk.toJava(ByteArray::class.java)
             track.write(pcm, 0, pcm.size)
             underruns = track.underrunCount
             py.callAttr("note_underruns", underruns)

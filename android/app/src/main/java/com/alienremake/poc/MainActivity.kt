@@ -1,8 +1,13 @@
 package com.alienremake.poc
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -20,12 +25,16 @@ import java.io.File
 class MainActivity : Activity() {
     private lateinit var view: GameView
     private var music: MusicThread? = null
+    private var testInput: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
         view = GameView(this)
         setContentView(view)
+        // A game is watched, not touched, for long stretches (the title, the
+        // Alien's turns): the screen must not time out under it.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         goImmersive()
         val nib = findNib()
         if (nib != null) boot(nib) else pickNib()
@@ -82,9 +91,8 @@ class MainActivity : Activity() {
             try {
                 val py = Python.getInstance().getModule("alien_android")
                 val report = py.callAttr("start", filesDir.absolutePath, nib.absolutePath).toString()
-                // Measuring aid: `adb shell am start --ez stress true ...` (adb cannot two-finger tap).
-                if (intent.getBooleanExtra("stress", false)) py.callAttr("toggle_stress")
                 runOnUiThread {
+                    registerTestInput(py)
                     view.status = report
                     view.attach(py)
                     music = MusicThread(py).also { it.start() }
@@ -93,6 +101,35 @@ class MainActivity : Activity() {
                 runOnUiThread { view.status = "Start failed: ${e.message}" }
             }
         }.start()
+    }
+
+    /**
+     * Test hook, debug builds only: send a game input by name, e.g.
+     * `adb shell am broadcast -a com.alienremake.poc.INPUT --es event FIRE`.
+     * It joins the same queue as a touch. Logged with the screen it reached.
+     */
+    private fun registerTestInput(py: com.chaquo.python.PyObject) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val name = intent.getStringExtra("event") ?: return
+                val ok = py.callAttr("send", name).toBoolean()
+                Log.i("AlienProof", "input $name ${if (ok) "sent" else "UNKNOWN"} on ${py.callAttr("screen")}")
+            }
+        }
+        val filter = IntentFilter(ACTION_INPUT)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receiver, filter)
+        }
+        testInput = receiver
+    }
+
+    override fun onDestroy() {
+        testInput?.let { unregisterReceiver(it) }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -108,5 +145,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val PICK_NIB = 1
+        const val ACTION_INPUT = "com.alienremake.poc.INPUT"
     }
 }

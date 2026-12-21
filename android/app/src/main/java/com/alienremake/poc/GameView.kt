@@ -15,13 +15,13 @@ import com.chaquo.python.PyObject
 /**
  * Shows the newest 320x200 frame from Python, scaled to fit, with a HUD.
  *
- * Python draws one byte per pixel (a C64 colour index); this view maps the
- * indices through the palette Python hands over, so colours match the desktop.
+ * Python hands over the desktop renderer's own field as RGB, three bytes a
+ * pixel, so colours are the desktop's exactly; this view only packs them.
  * The draw thread polls for a new frame every display refresh and counts how
  * many new frames it actually puts on screen per second ("shown").
  *
- * Touch: one finger = tap (the title's skip); two fingers = toggle the
- * full-screen stress redraw, a measuring aid.
+ * Touch: one finger = tap (the title's skip, FIRE elsewhere) until the touch
+ * controls are built.
  */
 class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     @Volatile var status: String = "Starting..."
@@ -31,7 +31,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
 
     private val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
     private val argb = IntArray(WIDTH * HEIGHT)
-    private var palette = IntArray(16)
     private val pixelPaint = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
     private val hudPaint = Paint().apply {
         color = Color.WHITE; textSize = 34f; isAntiAlias = true
@@ -42,7 +41,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
     init { holder.addCallback(this) }
 
     fun attach(module: PyObject) {
-        palette = module.callAttr("palette").asList().map { it.toInt() }.toIntArray()
         py = module
     }
 
@@ -74,9 +72,16 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 if (data != null && seq != lastSeq) {
                     val t0 = System.nanoTime()
                     val bytes = data.toJava(ByteArray::class.java)
-                    for (i in argb.indices) argb[i] = palette[bytes[i].toInt() and 0x0F]
+                    var j = 0
+                    for (i in argb.indices) {
+                        argb[i] = (0xFF shl 24) or
+                            ((bytes[j].toInt() and 0xFF) shl 16) or
+                            ((bytes[j + 1].toInt() and 0xFF) shl 8) or
+                            (bytes[j + 2].toInt() and 0xFF)
+                        j += 3
+                    }
                     bitmap.setPixels(argb, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
-                    border = palette[result[2].toInt() and 0x0F]
+                    border = result[2].toInt()
                     convertMs = convertMs * 0.9 + (System.nanoTime() - t0) / 1e6 * 0.1
                     lastSeq = seq
                     val now = System.nanoTime()
