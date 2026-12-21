@@ -16,6 +16,8 @@ import com.chaquo.python.PyObject
  */
 class SfxThread(private val py: PyObject) : Thread("sfx") {
     @Volatile var paused = false
+    /** Cleared when the activity is destroyed: the thread ends and frees its track. */
+    @Volatile var running = true
 
     override fun run() {
         val rate = py.callAttr("sfx_rate").toInt()
@@ -43,7 +45,7 @@ class SfxThread(private val py: PyObject) : Thread("sfx") {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         android.util.Log.i("AlienProof", "sfx track: rate $rate buffer ${track.bufferSizeInFrames} frames")
-        while (true) {
+        while (running) {
             if (paused) {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.pause()
                 sleep(50)
@@ -59,5 +61,6 @@ class SfxThread(private val py: PyObject) : Thread("sfx") {
             track.write(pcm, 0, pcm.size)
             py.callAttr("note_sfx_underruns", track.underrunCount)
         }
+        track.release()
     }
 }

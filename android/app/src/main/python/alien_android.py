@@ -35,7 +35,7 @@ pglite.enable_mixer()  # the effects are mixed in numpy; `sfx_chunk` plays them
 from alien_remake.app import run_app  # noqa: E402
 from alien_remake.audio import sfx  # noqa: E402
 from alien_remake.audio.intro import JIFFY_HZ, IntroLoop  # noqa: E402
-from alien_remake import assets, settings  # noqa: E402
+from alien_remake import assets, resume, settings  # noqa: E402
 from alien_remake.__main__ import (  # noqa: E402
     _build_parser, current_options_of,
 )
@@ -72,6 +72,16 @@ class AndroidBackend:
         self.cursor_moves = 0
         #: Set for a recorded session (`_traced_flow`).
         self.recorder: Recorder | None = None
+        # --- lifecycle (boxes L2/L3) ---
+        #: Where the running game is saved when the app leaves the foreground.
+        self.resume_path: Path | None = None
+        self.flow: GameFlow | None = None
+        self._want_pause = False
+        self._parked = threading.Event()     # the loop is stopped and saved
+        self._go = threading.Event()         # the app is in front again
+        self._go.set()
+        self._paused_for = 0.0               # seconds spent parked, in all
+        self.saves = 0
         self.border = _argb((0, 0, 0))
         self._draw_ms: deque[float] = deque(maxlen=60)
         self._frame_at: deque[float] = deque(maxlen=61)
@@ -81,10 +91,48 @@ class AndroidBackend:
         with self._lock:
             self._events.append(event)
 
+    # --- lifecycle, from the UI thread ------------------------------------
+    def pause(self, timeout: float = 2.0) -> bool:
+        """The app is leaving the foreground: stop the game where it is and
+        save it. Returns once the loop has parked (or ``timeout`` passed).
+
+        Android may kill a background app without another word, so the save
+        has to be on disk before `onPause` returns. The loop parks between
+        passes, so what is saved is a state the game actually reached.
+        """
+        self._parked.clear()
+        self._go.clear()
+        self._want_pause = True
+        return self._parked.wait(timeout)
+
+    def resume(self) -> None:
+        self._want_pause = False
+        self._go.set()
+
+    def _park(self) -> None:
+        """On the loop thread, at the top of a pass: save, then wait."""
+        t0 = time.perf_counter()
+        if self.resume_path is not None and self.flow is not None:
+            try:
+                resume.save(self.resume_path, self.flow, self._renderer)
+                self.saves += 1
+            except Exception:  # pragma: no cover - a failed save must not stop play
+                traceback.print_exc()
+        self._parked.set()
+        self._go.wait()
+        # Game time does not pass while parked: the loop's clock leaves the
+        # gap out, so no tick, countdown or freeze sees it.
+        self._paused_for += time.perf_counter() - t0
+
+    def _now(self) -> float:
+        return time.perf_counter() - self._paused_for
+
     # --- AppRenderer -----------------------------------------------------
     def poll_input(self, screen: Screen) -> list[InputEvent]:
         """The desktop's own `poll_input` (it drains the touches pglite holds),
         then any events the debug test hook pushed."""
+        if self._want_pause:
+            self._park()
         menu = self._renderer._menu
         before = menu.cursor if menu is not None else None
         events = self._renderer.poll_input(screen)
@@ -100,7 +148,7 @@ class AndroidBackend:
         """The app loop's clock (recorded, in a recorded session)."""
         if self.recorder is not None:
             return self.recorder.clock()
-        return time.perf_counter()
+        return self._now()
 
     def poll_skip_turn(self) -> bool:
         return self._renderer.poll_skip_turn()
@@ -170,6 +218,7 @@ class AndroidBackend:
 #: Every label the on-screen controls show, in the game's own charset.
 LABELS = ("1", "2", "3", "4", "5", "Q", "Y", "N", "K", "fire", "back")
 _labels: "dict[str, tuple[int, int, bytes] | None]" = {}
+_report = ""
 _backend: AndroidBackend | None = None
 _touch: TouchInput | None = None
 _flow: GameFlow | None = None
@@ -233,7 +282,8 @@ def _traced_flow(renderer: PygameRenderer, work: Path, seed: int,
     flow = build_flow(renderer, values, seed=seed)
     (work / "out").mkdir(parents=True, exist_ok=True)
     out = open(work / "out" / "trace.jsonl", "w", encoding="utf-8")
-    return flow, Recorder(out, time.perf_counter, seed=seed, options=values)
+    assert _backend is not None
+    return flow, Recorder(out, _backend._now, seed=seed, options=values)
 
 
 def start(work_dir: str, nib_path: str, trace_seed: int = -1,
@@ -242,7 +292,10 @@ def start(work_dir: str, nib_path: str, trace_seed: int = -1,
 
     ``trace_seed`` >= 0 (debug builds only, from the launch intent) starts a
     seeded, recorded session on ``trace_profile`` instead of the saved one."""
-    global _backend, _flow, _music, _touch
+    global _backend, _flow, _music, _touch, _report
+    if _backend is not None:
+        # The activity was recreated in a process whose game is still running.
+        return _report
     # Three Python threads share the GIL here: the game loop, the music
     # emulator (busy ~30% of the time) and the host's frame fetch. CPython's
     # default 5 ms switch interval made the loop and the fetch queue behind
@@ -272,14 +325,50 @@ def start(work_dir: str, nib_path: str, trace_seed: int = -1,
     # draws text through the renderer while the loop is using it.
     for text in LABELS:
         _labels[text] = _touch.label(text)
+    resumed = False
     if trace_seed >= 0:
         _flow, _backend.recorder = _traced_flow(
             renderer, work, trace_seed, trace_profile or "updated")
     else:
         _flow = _new_flow(renderer)
+        # A game that was running when the app last left the foreground comes
+        # back as it was (`alien_remake.resume`).
+        _backend.resume_path = work / "data" / "resume.bin"
+        saved = resume.load(_backend.resume_path)
+        if saved is not None:
+            resume.restore(saved, _flow, renderer)
+            resumed = True
+    _backend.flow = _flow
     _music = IntroLoop(prg, cache_dir=work / "music")
+    _report = f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
+    if resumed:
+        # Read before the loop thread starts, so it is the state as restored.
+        _report += f", resumed {state_digest()}"
     threading.Thread(target=_run, args=(_flow, _backend), daemon=True).start()
-    return f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
+    return _report
+
+
+def pause() -> str:
+    """`onPause`: stop the game and save it (see `AndroidBackend.pause`).
+    Returns what was saved, for the log."""
+    if _backend is None:
+        return "not started"
+    parked = _backend.pause()
+    return f"{'parked' if parked else 'NOT PARKED'} {state_digest()}"
+
+
+def unpause() -> None:
+    """`onResume`: carry on from where `pause` stopped."""
+    if _backend is not None:
+        _backend.resume()
+
+
+def state_digest() -> str:
+    """Test hook: the running game's `GameState` digest and panel."""
+    if _backend is None or _flow is None or _flow.sim is None:
+        return "no game"
+    from alien_remake.render.trace import panel_state, state_digest as digest
+    return f"{_flow.screen.name} {digest(_flow)} {panel_state(_backend._renderer)}"
 
 
 def take_frame(last_seq: int) -> "tuple[int, bytes | None, int, str]":
@@ -442,4 +531,5 @@ def stats() -> str:
         f"{_backend.screen_name}{panel}  loop {_backend.loop_fps():.1f} fps  "
         f"draw {_backend.draw_ms():.2f} ms  {music}"
         f"  underruns {_underruns}  sfx {_sfx_live} u{_sfx_underruns}"
+        f"  saves {_backend.saves}"
     )

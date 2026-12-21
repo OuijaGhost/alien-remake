@@ -27,6 +27,8 @@ class MainActivity : Activity() {
     private var music: MusicThread? = null
     private var sfx: SfxThread? = null
     private var testInput: BroadcastReceiver? = null
+    private var py: com.chaquo.python.PyObject? = null
+    private var inFront = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +39,7 @@ class MainActivity : Activity() {
         // Alien's turns): the screen must not time out under it.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         goImmersive()
+        registerSystemBack()
         val nib = findNib()
         if (nib != null) boot(nib) else pickNib()
     }
@@ -101,6 +104,10 @@ class MainActivity : Activity() {
                     "start", filesDir.absolutePath, nib.absolutePath, seed, profile,
                 ).toString()
                 runOnUiThread {
+                    this.py = py
+                    // A game parked by an earlier activity of this process
+                    // starts again once this one is in front.
+                    if (inFront) py.callAttr("unpause")
                     registerTestInput(py)
                     view.status = report
                     view.attach(py)
@@ -126,6 +133,9 @@ class MainActivity : Activity() {
                 intent.getStringExtra("profile")?.let {
                     Log.i("AlienProof", "profile $it -> ${py.callAttr("profile", it)}")
                 }
+                if (intent.getBooleanExtra("digest", false)) {
+                    Log.i("AlienProof", "digest ${py.callAttr("state_digest")}")
+                }
                 val name = intent.getStringExtra("event") ?: return
                 val ok = py.callAttr("send", name).toBoolean()
                 Log.i("AlienProof", "input $name ${if (ok) "sent" else "UNKNOWN"} on ${py.callAttr("screen")}")
@@ -143,20 +153,54 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         testInput?.let { unregisterReceiver(it) }
+        music?.running = false
+        sfx?.running = false
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         goImmersive()
+        py?.callAttr("unpause")
         music?.paused = false
         sfx?.paused = false
     }
 
+    /**
+     * Leaving the foreground (home, the screen turning off, another app):
+     * the game stops where it is and is saved before this returns, because
+     * Android may kill a background app without telling it.
+     */
     override fun onPause() {
         super.onPause()
+        inFront = false
         music?.paused = true
         sfx?.paused = true
+        py?.let { Log.i("AlienProof", "paused ${it.callAttr("pause")}") }
+    }
+
+    /**
+     * The system back gesture is the on-screen BACK: the desktop's Escape.
+     * It backs out of the panel in play and returns to the menu elsewhere; it
+     * never closes the game (the desktop's Escape never does either), so a
+     * stray swipe cannot lose one. Home leaves the app, which saves it.
+     */
+    private fun systemBack() {
+        py?.callAttr("touch_back")
+    }
+
+    private fun registerSystemBack() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            ) { systemBack() }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {   // before Android 13
+        systemBack()
     }
 
     companion object {

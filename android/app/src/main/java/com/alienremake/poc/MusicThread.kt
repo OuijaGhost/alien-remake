@@ -13,6 +13,8 @@ import com.chaquo.python.PyObject
  */
 class MusicThread(private val py: PyObject) : Thread("music") {
     @Volatile var paused = false
+    /** Cleared when the activity is destroyed: the thread ends and frees its track. */
+    @Volatile var running = true
     @Volatile var underruns = 0
 
     override fun run() {
@@ -39,7 +41,7 @@ class MusicThread(private val py: PyObject) : Thread("music") {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         track.play()
-        while (true) {
+        while (running) {
             if (paused) {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.pause()
                 sleep(50)
@@ -60,5 +62,6 @@ class MusicThread(private val py: PyObject) : Thread("music") {
             underruns = track.underrunCount
             py.callAttr("note_underruns", underruns)
         }
+        track.release()
     }
 }
