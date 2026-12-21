@@ -363,6 +363,38 @@ def unpause() -> None:
         _backend.resume()
 
 
+def crt_bench(width: int, height: int, scale: int, frames: int = 90) -> str:
+    """Test hook (box B1): what the desktop's CRT chain would cost here.
+
+    Runs `render.crt.CrtProcessor` exactly as the desktop's `_present` does,
+    on a canvas the size the phone's screen gives it (the screen divided by
+    the picture's scale, so the border goes through the tube too), for each
+    preset the options screen offers, while the game keeps running.
+    """
+    import numpy as np
+    from alien_remake.render.crt import CrtProcessor, preset
+    size = (-(-width // scale), -(-height // scale))
+    rng = np.random.default_rng(1)
+    frame = rng.integers(0, 255, (size[0], size[1], 3), dtype=np.uint8)
+    out = [f"canvas {size[0]}x{size[1]}"]
+    spec = next(s for s in options_module.OPTION_SPECS if s.key == "crt")
+    for name in spec.values:
+        settings = preset(name)
+        if not settings.enabled:
+            continue
+        proc = CrtProcessor(size, settings)
+        times = []
+        for _ in range(frames):
+            proc.advance(1 / 30)
+            t0 = time.perf_counter()
+            proc.process(frame)
+            times.append((time.perf_counter() - t0) * 1000.0)
+        times.sort()
+        out.append(f"{name}: median {times[len(times) // 2]:.1f} ms"
+                   f" p90 {times[int(len(times) * 0.9)]:.1f} ms")
+    return "; ".join(out)
+
+
 def state_digest() -> str:
     """Test hook: the running game's `GameState` digest and panel."""
     if _backend is None or _flow is None or _flow.sim is None:

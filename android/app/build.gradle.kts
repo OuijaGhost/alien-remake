@@ -1,3 +1,19 @@
+import java.util.Properties
+
+// The release signing key is the owner's and is never in the repository:
+// `android/keystore.properties` (git-ignored) names it. Without that file a
+// release build is signed with this machine's debug key, which installs for
+// testing but is not a release signature.
+val keystoreFile = rootProject.file("keystore.properties")
+val keystore = Properties().apply {
+    if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
+}
+
+// One ABI by default (every current phone is arm64): each extra ABI adds its
+// own copy of Python and numpy. The emulator needs
+// `-Pabis=arm64-v8a,x86_64`.
+val abis = ((findProperty("abis") as String?) ?: "arm64-v8a").split(",")
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,8 +31,27 @@ android {
         versionCode = 1
         versionName = "0.1-proof"
         ndk {
-            // The phone (arm64) and the desktop emulator (x86_64).
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += abis
+        }
+    }
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystore.getProperty("storeFile"))
+                storePassword = keystore.getProperty("storePassword")
+                keyAlias = keystore.getProperty("keyAlias")
+                keyPassword = keystore.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // R8 shrinks the Kotlin half; Chaquopy ships its own keep rules.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

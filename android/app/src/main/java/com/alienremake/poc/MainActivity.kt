@@ -34,6 +34,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
         view = GameView(this)
+        // The frame-rate and audio read-out is a development aid.
+        view.showHud = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         setContentView(view)
         // A game is watched, not touched, for long stretches (the title, the
         // Alien's turns): the screen must not time out under it.
@@ -135,6 +137,13 @@ class MainActivity : Activity() {
                 }
                 if (intent.getBooleanExtra("digest", false)) {
                     Log.i("AlienProof", "digest ${py.callAttr("state_digest")}")
+                }
+                if (intent.getBooleanExtra("crtbench", false)) {
+                    // Off the UI thread: it takes a few seconds.
+                    Thread {
+                        val scale = minOf(view.width / GameView.WIDTH, view.height / GameView.HEIGHT)
+                        Log.i("AlienProof", "crtbench ${py.callAttr("crt_bench", view.width, view.height, scale)}")
+                    }.start()
                 }
                 val name = intent.getStringExtra("event") ?: return
                 val ok = py.callAttr("send", name).toBoolean()
