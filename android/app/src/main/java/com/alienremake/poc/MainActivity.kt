@@ -90,7 +90,15 @@ class MainActivity : Activity() {
         Thread {
             try {
                 val py = Python.getInstance().getModule("alien_android")
-                val report = py.callAttr("start", filesDir.absolutePath, nib.absolutePath).toString()
+                // Debug builds only: `am start ... --ei trace SEED --es profile NAME`
+                // starts a seeded session on that preset and records every pass
+                // to files/out/trace.jsonl for the desktop to replay (box P5).
+                val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+                val seed = if (debug) intent.getIntExtra("trace", -1) else -1
+                val profile = if (debug) intent.getStringExtra("profile") ?: "" else ""
+                val report = py.callAttr(
+                    "start", filesDir.absolutePath, nib.absolutePath, seed, profile,
+                ).toString()
                 runOnUiThread {
                     registerTestInput(py)
                     view.status = report

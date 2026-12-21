@@ -524,6 +524,9 @@ class _Event:
         self.__dict__.update(dict or {})
         self.__dict__.update(kw)
 
+    def __getattr__(self, name: str) -> Any:   # fields vary by event type
+        raise AttributeError(name)
+
 
 #: Events the host has posted and `pygame.event.get` has not yet drained.
 #: The host (the phone's UI thread) appends and the game loop drains; a
@@ -537,11 +540,26 @@ def post(event: _Event) -> bool:
     return True
 
 
+#: What the last `pygame.event.get` returned: exactly the events the
+#: renderer saw that pass, for the recorder (`render/trace.py`).
+last_drained: list[_Event] = []
+
+
 def _drain(*_: Any, **__: Any) -> list[_Event]:
+    global last_drained
     out: list[_Event] = []
     while _EVENTS:
         out.append(_EVENTS.popleft())
+    last_drained = out
     return out
+
+
+def key_name(key: int) -> str | None:
+    """The ``name`` a `key_event` was made from, or None."""
+    for name, value in _KEYS.items():
+        if value == key:
+            return name[2:]
+    return None
 
 
 def key_event(name: str, mod: int = KMOD_NONE) -> _Event:
@@ -572,6 +590,10 @@ class VirtualJoystick:
         self._held: set[int] = set()
         self._pulse_next: set[int] = set()
         self._pulse_now: set[int] = set()
+        #: The hat as the renderer last read it (the host may move it again
+        #: before the pass ends), for the recorder.
+        self.seen_hat = (0, 0)
+        self._held_now: frozenset[int] = frozenset()
 
     # --- the host's side ---------------------------------------------------
     def set_direction(self, dx: int, dy: int) -> None:
@@ -601,7 +623,13 @@ class VirtualJoystick:
         return 1
 
     def get_hat(self, _: int) -> tuple[int, int]:
-        return self._hat  # y-up, as pygame reports a hat
+        self.seen_hat = self._hat
+        return self.seen_hat  # y-up, as pygame reports a hat
+
+    @property
+    def seen_buttons(self) -> frozenset[int]:
+        """The buttons down in the renderer's last poll."""
+        return frozenset(self._held_now | self._pulse_now)
 
     def get_numaxes(self) -> int:
         return 0
@@ -611,10 +639,11 @@ class VirtualJoystick:
 
     def get_numbuttons(self) -> int:
         self._pulse_now, self._pulse_next = self._pulse_next, set()
+        self._held_now = frozenset(self._held)
         return self.BUTTONS
 
     def get_button(self, button: int) -> bool:
-        return button in self._held or button in self._pulse_now
+        return button in self._held_now or button in self._pulse_now
 
 
 _stick: VirtualJoystick | None = None

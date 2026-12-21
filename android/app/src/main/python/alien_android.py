@@ -35,18 +35,17 @@ from alien_remake.app import run_app  # noqa: E402
 from alien_remake.audio.intro import JIFFY_HZ, IntroLoop  # noqa: E402
 from alien_remake import assets, settings  # noqa: E402
 from alien_remake.__main__ import (  # noqa: E402
-    _build_parser, _LiveRules, apply_rules, current_options_of,
+    _build_parser, current_options_of,
 )
 from alien_remake.core import options as options_module  # noqa: E402
 from alien_remake.core.flow import (  # noqa: E402
-    GameFlow, GameMode, InputEvent, Screen, default_simulation,
-)
-from alien_remake.core.modes import (  # noqa: E402
-    AlienStart, AndroidVariant, DeathVariant, FrontEnd, JonesCatch,
+    GameFlow, InputEvent, Screen,
 )
 from alien_remake.render.pygame_app import PygameRenderer  # noqa: E402
 from alien_remake.render.tiles import load as load_tiles  # noqa: E402
 from alien_remake.render.touch import TouchInput  # noqa: E402
+from alien_remake.render.trace import Recorder  # noqa: E402
+from alien_remake.session import build_flow  # noqa: E402
 from alientools import cli  # noqa: E402
 
 
@@ -69,6 +68,8 @@ class AndroidBackend:
         self.screen_name = ""
         self.strip = ""
         self.cursor_moves = 0
+        #: Set for a recorded session (`_traced_flow`).
+        self.recorder: Recorder | None = None
         self.border = _argb((0, 0, 0))
         self._draw_ms: deque[float] = deque(maxlen=60)
         self._frame_at: deque[float] = deque(maxlen=61)
@@ -89,7 +90,15 @@ class AndroidBackend:
             self.cursor_moves += 1   # for the HUD: measures the stick's repeat
         with self._lock:
             extra, self._events = self._events, []
+        if self.recorder is not None:
+            self.recorder.polled(self._renderer, extra)
         return events + extra
+
+    def clock(self) -> float:
+        """The app loop's clock (recorded, in a recorded session)."""
+        if self.recorder is not None:
+            return self.recorder.clock()
+        return time.perf_counter()
 
     def poll_skip_turn(self) -> bool:
         return self._renderer.poll_skip_turn()
@@ -109,6 +118,8 @@ class AndroidBackend:
         r.draw(flow)
         data = r._surface.rgb.tobytes()  # 320x200 RGB, row-major
         border = _argb(r._last_border)
+        if self.recorder is not None:
+            self.recorder.drawn(flow, r)
         strip = _touch.strip_keys(flow) if _touch is not None else ""
         t1 = time.perf_counter()
         with self._lock:
@@ -180,7 +191,7 @@ def _find_alien_prg(work: Path, nib: Path) -> Path:
 def _run(flow: GameFlow, backend: AndroidBackend) -> None:
     global _error
     try:
-        run_app(flow, backend, frame_hz=30.0)
+        run_app(flow, backend, frame_hz=30.0, now=backend.clock)
     except Exception:  # pragma: no cover - reported to the HUD
         _error = traceback.format_exc()
 
@@ -199,46 +210,34 @@ def _launch_options() -> "tuple[dict[str, str], bool]":
 
 
 def _new_flow(renderer: PygameRenderer) -> GameFlow:
-    """A `GameFlow` wired as the desktop's `__main__.main` wires it: started
-    from the saved settings, games built from the options screen's values
-    through the same `apply_rules`, and a saved change applied to the
-    renderer and the next game, then written to the settings file."""
+    """A `GameFlow` wired as the desktop's `__main__.main` wires it
+    (`alien_remake.session.build_flow`): started from the saved settings, and
+    a saved options change written back to the settings file."""
     current, first_run = _launch_options()
-    front = (FrontEnd.CLASSIC if current.get("front_end") == "classic"
-             else FrontEnd.QUICK)
-    flow = GameFlow(front_end=front, ask_edition=first_run,
-                    current_options=current)
-    renderer.set_front_end(front)
-    renderer.set_pointer_enabled(options_module.pointer_allowed(current))
-    live = _LiveRules(
-        alien_start=AlienStart.ORIGINAL, jones=JonesCatch.PATIENT,
-        death=DeathVariant.ORIGINAL, android=AndroidVariant.ORIGINAL,
-        weapon_breach_gates=False,
-    )
-    apply_rules(live, flow.options.values)  # every field, from the values
-
-    def make_sim(mode: GameMode, _dv: DeathVariant) -> object:
-        return default_simulation(
-            mode, live.death, live.alien_start, live.jones, live.android,
-            live.weapon_breach_gates,
-        )
-
-    def options_saved(values: dict[str, str]) -> None:
-        apply_rules(live, values)
-        front = (FrontEnd.CLASSIC if values.get("front_end") == "classic"
-                 else FrontEnd.QUICK)
-        flow.set_front_end(front)
-        renderer.set_front_end(front)
-        renderer.set_pointer_enabled(options_module.pointer_allowed(values))
-        settings.save(values)
-
-    flow._sim_factory = make_sim  # type: ignore[assignment]
-    flow.on_options_saved = options_saved
-    return flow
+    return build_flow(renderer, current, first_run=first_run,
+                      save=settings.save)
 
 
-def start(work_dir: str, nib_path: str) -> str:
-    """Decode the disk if needed, then start the game loop on its own thread."""
+def _traced_flow(renderer: PygameRenderer, work: Path, seed: int,
+                 profile_name: str) -> "tuple[GameFlow, Recorder]":
+    """Test hook (box P5): a fresh flow on a preset with a seeded simulation,
+    every pass recorded to ``out/trace.jsonl`` for the desktop to replay
+    (`alien_remake.render.trace`). Saves nothing to the settings file."""
+    model = GameFlow().options
+    model.apply_profile(profile_name)
+    values = dict(model.values)
+    flow = build_flow(renderer, values, seed=seed)
+    (work / "out").mkdir(parents=True, exist_ok=True)
+    out = open(work / "out" / "trace.jsonl", "w", encoding="utf-8")
+    return flow, Recorder(out, time.perf_counter, seed=seed, options=values)
+
+
+def start(work_dir: str, nib_path: str, trace_seed: int = -1,
+          trace_profile: str = "") -> str:
+    """Decode the disk if needed, then start the game loop on its own thread.
+
+    ``trace_seed`` >= 0 (debug builds only, from the launch intent) starts a
+    seeded, recorded session on ``trace_profile`` instead of the saved one."""
     global _backend, _flow, _music, _touch
     # Three Python threads share the GIL here: the game loop, the music
     # emulator (busy ~30% of the time) and the host's frame fetch. CPython's
@@ -264,7 +263,11 @@ def start(work_dir: str, nib_path: str) -> str:
     # draws text through the renderer while the loop is using it.
     for text in LABELS:
         _labels[text] = _touch.label(text)
-    _flow = _new_flow(renderer)
+    if trace_seed >= 0:
+        _flow, _backend.recorder = _traced_flow(
+            renderer, work, trace_seed, trace_profile or "updated")
+    else:
+        _flow = _new_flow(renderer)
     _music = IntroLoop(prg, cache_dir=work / "music")
     threading.Thread(target=_run, args=(_flow, _backend), daemon=True).start()
     return f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
@@ -333,8 +336,8 @@ def send(event_name: str) -> bool:
 def profile(name: str) -> str:
     """Test hook: switch every option to a preset (``original``/``updated``)
     and commit it, as choosing the preset row on the options screen does."""
-    if _flow is None:
-        return ""
+    if _flow is None or (_backend is not None and _backend.recorder is not None):
+        return ""   # a recorded session keeps the preset it started on
     _flow.options.apply_profile(name)
     _flow._commit_options()
     return options_module.profile_of(_flow.options.values)
