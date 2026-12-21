@@ -20,8 +20,9 @@ import com.chaquo.python.PyObject
  * The draw thread polls for a new frame every display refresh and counts how
  * many new frames it actually puts on screen per second ("shown").
  *
- * Touch: one finger = tap (the title's skip, FIRE elsewhere) until the touch
- * controls are built.
+ * Touch: a finger landing on the picture is a left click there (Python posts
+ * it as the desktop's MOUSEBUTTONDOWN; ORIGINAL drops it, as the desktop does).
+ * A tap in the margins is FIRE until the on-screen stick and buttons exist.
  */
 class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     @Volatile var status: String = "Starting..."
@@ -37,6 +38,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
         setShadowLayer(4f, 0f, 0f, Color.BLACK)
     }
     private var maxPointers = 0
+    // Where the picture is on screen, written by the draw thread.
+    @Volatile private var picLeft = 0
+    @Volatile private var picTop = 0
+    @Volatile private var picScale = 0
 
     init { holder.addCallback(this) }
 
@@ -92,7 +97,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 if (now - hudAt > 500_000_000L) {
                     hud = module.callAttr("stats").toString()
                     hudAt = now
-                    Log.i("AlienProof", "$hud | shown ${shownAt.size} fps convert %.2f ms".format(convertMs))
+                    Log.i("AlienProof", "$hud | shown ${shownAt.size} fps convert %.2f ms pic $picLeft,$picTop x$picScale".format(convertMs))
                 }
             }
             val canvas = holder.lockHardwareCanvas() ?: continue
@@ -104,6 +109,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 val left = (canvas.width - w) / 2
                 val top = (canvas.height - h) / 2
                 if (module != null) canvas.drawBitmap(bitmap, null, Rect(left, top, left + w, top + h), pixelPaint)
+                picLeft = left
+                picTop = top
+                if (scale != picScale) {
+                    picScale = scale
+                    module?.callAttr("set_touch_geometry", scale, resources.displayMetrics.density)
+                }
                 canvas.drawText(status, 24f, 44f, hudPaint)
                 canvas.drawText(hud, 24f, 86f, hudPaint)
                 canvas.drawText(
@@ -119,10 +130,22 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val module = py ?: return true
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> maxPointers = 1
+            MotionEvent.ACTION_DOWN -> {
+                maxPointers = 1
+                val scale = picScale
+                if (scale > 0) {
+                    val fx = (event.x - picLeft) / scale
+                    val fy = (event.y - picTop) / scale
+                    if (fx >= 0 && fy >= 0 && fx < WIDTH && fy < HEIGHT) {
+                        module.callAttr("touch_tap", fx, fy)
+                        maxPointers = -1  // consumed: not a margin tap
+                    }
+                }
+            }
             MotionEvent.ACTION_POINTER_DOWN -> maxPointers = maxOf(maxPointers, event.pointerCount)
             MotionEvent.ACTION_UP -> {
-                if (maxPointers >= 2) module.callAttr("toggle_stress") else module.callAttr("tap")
+                if (maxPointers >= 2) module.callAttr("toggle_stress")
+                else if (maxPointers == 1) module.callAttr("tap")
                 maxPointers = 0
             }
         }

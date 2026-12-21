@@ -22,6 +22,7 @@ replace a real pygame that is already loaded.
 from __future__ import annotations
 
 import sys
+from collections import deque
 import time as _time
 import types
 from typing import Any, Iterator, Sequence
@@ -61,8 +62,8 @@ _KEYS: dict[str, int] = {}
 
 
 def _key_constant(name: str) -> int:
-    """`K_*` values: unique, stable ints. Nothing on Android sends key events
-    through this module, so only uniqueness matters."""
+    """`K_*` values: unique, stable ints. The host posts key events built
+    from these same constants (`key_event`), so only uniqueness matters."""
     if name not in _KEYS:
         _KEYS[name] = 0x4000_0000 + len(_KEYS)
     return _KEYS[name]
@@ -524,6 +525,36 @@ class _Event:
         self.__dict__.update(kw)
 
 
+#: Events the host has posted and `pygame.event.get` has not yet drained.
+#: The host (the phone's UI thread) appends and the game loop drains; a
+#: deque's append and popleft are atomic, so no lock is needed.
+_EVENTS: deque[_Event] = deque()
+
+
+def post(event: _Event) -> bool:
+    """Queue one event for the next `pygame.event.get` (`pygame.event.post`)."""
+    _EVENTS.append(event)
+    return True
+
+
+def _drain(*_: Any, **__: Any) -> list[_Event]:
+    out: list[_Event] = []
+    while _EVENTS:
+        out.append(_EVENTS.popleft())
+    return out
+
+
+def key_event(name: str, mod: int = KMOD_NONE) -> _Event:
+    """A `KEYDOWN` for ``K_<name>``, as SDL delivers a key press."""
+    return _Event(KEYDOWN, key=_key_constant(f"K_{name}"), mod=mod,
+                  unicode="", scancode=0)
+
+
+def click_event(pos: tuple[int, int], button: int = 1) -> _Event:
+    """A `MOUSEBUTTONDOWN` at a window position, as SDL delivers a click."""
+    return _Event(MOUSEBUTTONDOWN, pos=(int(pos[0]), int(pos[1])), button=button)
+
+
 class _Display:
     def __init__(self) -> None:
         self.surface: Surface | None = None
@@ -594,7 +625,8 @@ def install() -> types.ModuleType:
     sub("font", SysFont=lambda name, size, bold=False, italic=False: _Font(size),
         Font=lambda path, size: _Font(size), init=lambda: None,
         get_init=lambda: True)
-    sub("event", get=lambda *a, **k: [], Event=_Event, pump=lambda: None,
+    sub("event", get=_drain, post=post, Event=_Event, pump=lambda: None,
+        clear=lambda *a, **k: _EVENTS.clear(),
         set_allowed=lambda *a: None, set_blocked=lambda *a: None)
     sub("mouse", set_visible=lambda v: 1, get_pos=lambda: (0, 0))
     sub("key", name=lambda k: "", get_mods=lambda: 0,

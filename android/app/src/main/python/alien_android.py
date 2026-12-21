@@ -11,8 +11,10 @@ pixel-identical by ``tests/test_pglite_parity.py``); this backend only takes
 its 320x200 field and border after each draw. The title music is the game's
 own player, emulated live by :class:`alien_remake.audio.intro.IntroStream`.
 
-**Input is still the proof's.** A tap is the title skip; elsewhere it is
-FIRE. Touch controls for play are the goal's P boxes.
+**Input is the desktop's.** Touches are posted as the SDL events a desktop
+player produces (:mod:`alien_remake.render.touch`), and the renderer's own
+``poll_input`` reads them, so the pointer gate, hit-testing and repeat are the
+desktop's code. A tap on the picture is a left click there (UPDATED only).
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ from alien_remake.core.modes import (  # noqa: E402
 )
 from alien_remake.render.pygame_app import PygameRenderer  # noqa: E402
 from alien_remake.render.tiles import load as load_tiles  # noqa: E402
+from alien_remake.render.touch import TouchInput  # noqa: E402
 from alientools import cli  # noqa: E402
 
 
@@ -75,9 +78,18 @@ class AndroidBackend:
 
     # --- AppRenderer -----------------------------------------------------
     def poll_input(self, screen: Screen) -> list[InputEvent]:
+        """The desktop's own `poll_input` (it drains the touches pglite holds),
+        then any events the debug test hook pushed."""
+        events = self._renderer.poll_input(screen)
         with self._lock:
-            events, self._events = self._events, []
-        return events
+            extra, self._events = self._events, []
+        return events + extra
+
+    def poll_skip_turn(self) -> bool:
+        return self._renderer.poll_skip_turn()
+
+    def select_crew(self, crew_id: str) -> None:
+        self._renderer.select_crew(crew_id)
 
     def poll_orders(self) -> list:  # type: ignore[type-arg]
         return self._renderer.poll_orders()
@@ -134,6 +146,7 @@ class AndroidBackend:
 
 
 _backend: AndroidBackend | None = None
+_touch: TouchInput | None = None
 _flow: GameFlow | None = None
 _error: str | None = None
 _music: IntroLoop | None = None
@@ -214,7 +227,7 @@ def _new_flow(renderer: PygameRenderer) -> GameFlow:
 
 def start(work_dir: str, nib_path: str) -> str:
     """Decode the disk if needed, then start the game loop on its own thread."""
-    global _backend, _flow, _music
+    global _backend, _flow, _music, _touch
     # Three Python threads share the GIL here: the game loop, the music
     # emulator (busy ~30% of the time) and the host's frame fetch. CPython's
     # default 5 ms switch interval made the loop and the fetch queue behind
@@ -234,6 +247,7 @@ def start(work_dir: str, nib_path: str) -> str:
     renderer = PygameRenderer(scale=1, tiles=tiles, intro_wav=None,
                               reference_dir=work / "no-supplied-art")
     _backend = AndroidBackend(renderer)
+    _touch = TouchInput(renderer)
     _flow = _new_flow(renderer)
     _music = IntroLoop(prg, cache_dir=work / "music")
     threading.Thread(target=_run, args=(_flow, _backend), daemon=True).start()
@@ -245,10 +259,22 @@ def take_frame(last_seq: int) -> "tuple[int, bytes | None, int]":
     return _backend.take(last_seq)
 
 
-def tap() -> None:
-    """One finger: the title skip (`ABANDON`) on the title, FIRE elsewhere.
+def set_touch_geometry(scale: int, density: float) -> int:
+    """The picture's integer scale and the screen's px per dp; sizes the
+    hit slop for a fingertip (`render.touch.touch_slop`)."""
+    return _touch.set_geometry(scale, density) if _touch is not None else 0
 
-    Interim input until the P boxes: enough to walk the front end.
+
+def touch_tap(fx: float, fy: float) -> None:
+    """A tap on the picture at field pixel (fx, fy): a left click there."""
+    if _touch is not None:
+        _touch.tap(fx, fy)
+
+
+def tap() -> None:
+    """A tap outside the picture: FIRE (the title's skip is ABANDON).
+
+    Interim, until the on-screen stick and buttons (box P3) take the margins.
     """
     if _backend is None or _flow is None:
         return
