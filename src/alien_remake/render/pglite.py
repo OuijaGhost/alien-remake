@@ -555,6 +555,93 @@ def click_event(pos: tuple[int, int], button: int = 1) -> _Event:
     return _Event(MOUSEBUTTONDOWN, pos=(int(pos[0]), int(pos[1])), button=button)
 
 
+class VirtualJoystick:
+    """A joystick the host moves: one hat and a row of buttons.
+
+    The renderer opens it as it opens a real pad (`pygame.joystick.
+    Joystick(0)`) and polls it once a frame, so a held direction repeats by
+    the renderer's own rule. `pulse` presses a button for exactly one poll:
+    the renderer reads `get_numbuttons` once at the start of each poll, and
+    that call is what moves a waiting pulse in and the previous one out.
+    """
+
+    BUTTONS = 8
+
+    def __init__(self) -> None:
+        self._hat = (0, 0)
+        self._held: set[int] = set()
+        self._pulse_next: set[int] = set()
+        self._pulse_now: set[int] = set()
+
+    # --- the host's side ---------------------------------------------------
+    def set_direction(self, dx: int, dy: int) -> None:
+        """Screen direction: dx -1 left / +1 right, dy -1 up / +1 down."""
+        self._hat = (max(-1, min(1, int(dx))), -max(-1, min(1, int(dy))))
+
+    def set_button(self, button: int, down: bool) -> None:
+        (self._held.add if down else self._held.discard)(button)
+
+    def pulse(self, button: int) -> None:
+        self._pulse_next.add(button)
+
+    # --- pygame.joystick.Joystick ------------------------------------------
+    def init(self) -> None:
+        pass
+
+    def quit(self) -> None:
+        pass
+
+    def get_name(self) -> str:
+        return "touch stick"
+
+    def get_instance_id(self) -> int:
+        return 0
+
+    def get_numhats(self) -> int:
+        return 1
+
+    def get_hat(self, _: int) -> tuple[int, int]:
+        return self._hat  # y-up, as pygame reports a hat
+
+    def get_numaxes(self) -> int:
+        return 0
+
+    def get_axis(self, _: int) -> float:
+        return 0.0
+
+    def get_numbuttons(self) -> int:
+        self._pulse_now, self._pulse_next = self._pulse_next, set()
+        return self.BUTTONS
+
+    def get_button(self, button: int) -> bool:
+        return button in self._held or button in self._pulse_now
+
+
+_stick: VirtualJoystick | None = None
+
+
+def attach_joystick() -> VirtualJoystick:
+    """Plug in the virtual joystick (once); the renderer sees a hot-plug."""
+    global _stick
+    if _stick is None:
+        _stick = VirtualJoystick()
+        post(_Event(JOYDEVICEADDED, device_index=0))
+    return _stick
+
+
+def detach_joystick() -> None:
+    global _stick
+    if _stick is not None:
+        _stick = None
+        post(_Event(JOYDEVICEREMOVED, instance_id=0))
+
+
+def _open_stick(*_: Any) -> VirtualJoystick:
+    if _stick is None:
+        raise error("no joystick")
+    return _stick
+
+
 class _Display:
     def __init__(self) -> None:
         self.surface: Surface | None = None
@@ -633,12 +720,9 @@ def install() -> types.ModuleType:
         get_pressed=lambda: _NoKeys())
     sub("time", get_ticks=lambda: int((_time.perf_counter() - _start) * 1000))
 
-    class Joystick:  # never constructed: get_count() is 0
-        def __init__(self, *_: Any) -> None:
-            raise error("no joystick")
-
-    sub("joystick", init=lambda: None, get_count=lambda: 0,
-        Joystick=Joystick, JoystickType=Joystick, quit=lambda: None)
+    sub("joystick", init=lambda: None,
+        get_count=lambda: 0 if _stick is None else 1,
+        Joystick=_open_stick, JoystickType=VirtualJoystick, quit=lambda: None)
     music = types.SimpleNamespace(
         load=_not_available, play=lambda *a, **k: None,
         queue=lambda *a, **k: None, stop=lambda: None,

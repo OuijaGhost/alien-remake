@@ -144,6 +144,182 @@ def _dist(rect: Any, p: tuple[int, int]) -> float:
 
 
 @check
+def a_held_stick_repeats_at_the_desktop_rate() -> None:
+    """P3: the stick is a joystick to the renderer, so a held direction
+    steps the panel cursor once on the push and then at JOY_REPEAT_HZ."""
+    from alien_remake.core import constants
+    r, _ = _play(pointer=False)          # ORIGINAL: the stick carries play
+    touch = TouchInput(r)
+    r.poll_input(Screen.PLAYING)         # the hot-plug is seen here
+    assert r._joystick is not None
+    moves: list[int] = []
+    assert r._menu is not None
+    r._menu.move = lambda d: moves.append(d)  # type: ignore[method-assign]
+    touch.stick(0, 1)
+    frames = 300                          # 10 s of the 30 Hz loop
+    for _n in range(frames):
+        r.poll_input(Screen.PLAYING)
+    assert set(moves) == {1}
+    expected = constants.JOY_REPEAT_HZ * frames / 30.0
+    assert abs(len(moves) - expected) <= 1.0, (len(moves), expected)
+    touch.stick(0, 0)
+    before = len(moves)
+    for _n in range(30):
+        r.poll_input(Screen.PLAYING)
+    assert len(moves) == before
+    touch.stick(0, -1)
+    r.poll_input(Screen.PLAYING)
+    assert moves[-1] == -1               # no delay before the first step
+
+
+@check
+def the_stick_sends_menu_directions_off_the_play_screen() -> None:
+    from alien_remake.core.flow import InputEvent
+    r = _renderer()
+    touch = TouchInput(r)
+    r.poll_input(Screen.OPTIONS)
+    for (dx, dy), want in (((0, -1), [InputEvent.UP]),
+                           ((0, 1), [InputEvent.DOWN]),
+                           ((-1, 0), [InputEvent.LEFT]),
+                           ((1, 0), [InputEvent.RIGHT]),
+                           ((1, -1), [InputEvent.UP, InputEvent.RIGHT])):
+        touch.stick(dx, dy)
+        assert r.poll_input(Screen.OPTIONS) == want, (dx, dy)
+        touch.stick(0, 0)
+        assert r.poll_input(Screen.OPTIONS) == []
+
+
+@check
+def fire_is_the_desktops_space_key() -> None:
+    import pygame
+    from alien_remake.core.flow import InputEvent
+    r = _renderer()
+    touch = TouchInput(r)
+    r.poll_input(Screen.OPTIONS)
+    touch.fire()
+    assert r.poll_input(Screen.OPTIONS) == [InputEvent.FIRE]
+    assert r.poll_input(Screen.OPTIONS) == []
+    # In play: the same panel state as the desktop's Space.
+    fired, _ = _play(pointer=False)
+    t2 = TouchInput(fired)
+    for _n in range(2):
+        fired._handle_play_key(pygame.K_DOWN)
+    t2.fire()
+    fired.poll_input(Screen.PLAYING)
+    keyed, _ = _play(pointer=False)
+    for _n in range(2):
+        keyed._handle_play_key(pygame.K_DOWN)
+    keyed._handle_play_key(pygame.K_SPACE)
+    assert _menu_state(fired) == _menu_state(keyed)
+    assert _menu_state(fired) != _menu_state(_play(pointer=False)[0])
+
+
+@check
+def back_is_the_desktops_escape() -> None:
+    from alien_remake.core.flow import InputEvent
+    r = _renderer()
+    touch = TouchInput(r)
+    r.poll_input(Screen.OPTIONS)
+    touch.back()
+    assert r.poll_input(Screen.OPTIONS) == [InputEvent.ABANDON]
+    # In play it backs out of a crew menu, as the panel's own back row does.
+    p, _ = _play(pointer=True)
+    tp = TouchInput(p)
+    p._pointer_down(_window(p, _row_pixel(p, 2)), Screen.PLAYING)
+    assert _menu_state(p)[0] == "dallas"
+    tp.back()
+    assert p.poll_input(Screen.PLAYING) == []
+    assert _menu_state(p)[0] is None
+
+
+@check
+def the_strip_lists_what_each_screen_reads() -> None:
+    """P4: every strip key is accepted by the flow on its screen (the screen
+    changes or the flow's state does), and nothing else is offered."""
+    from _render_scenarios import _flow, _original, _started
+    from alien_remake.core.modes import FrontEnd
+    r = _renderer()
+    touch = TouchInput(r)
+    classic = {"front_end": FrontEnd.CLASSIC}
+    assert touch.strip_keys(_flow(Screen.WELCOME, **classic)) == "1Q"
+    assert touch.strip_keys(_flow(Screen.INSTRUCTIONS, **classic)) == "YN"
+    assert touch.strip_keys(_started("SHORT")) == "YN"       # INTRO_PROMPT
+    assert touch.strip_keys(_flow(Screen.GAME_SELECTION)) == "12345"
+    assert touch.strip_keys(
+        _original(_flow(Screen.GAME_SELECTION, **classic))) == "1234"
+    for screen in (Screen.TITLE, Screen.OPTIONS, Screen.MANUAL, Screen.ENDED,
+                   Screen.NOTICE, Screen.INTRO_LEGEND, Screen.CREDITS):
+        assert touch.strip_keys(_flow(screen)) == "", screen
+    r._turns_on = False
+    assert touch.strip_keys(_playing("FULL")) == ""
+    r._turns_on = True
+    assert touch.strip_keys(_playing("FULL")) == "K"
+
+
+def _press(r: PygameRenderer, touch: TouchInput, flow: Any, name: str) -> None:
+    """A strip key pressed, then one pass of the app loop's input step."""
+    touch.key(name, flow)
+    for event in r.poll_input(flow.screen):
+        flow.handle(event)
+
+
+@check
+def strip_keys_do_what_the_desktop_keys_do() -> None:
+    from _render_scenarios import _flow, _original, _started
+    from alien_remake.core.modes import FrontEnd
+    classic = {"front_end": FrontEnd.CLASSIC}
+    r = _renderer()
+    touch = TouchInput(r)
+    r.poll_input(Screen.WELCOME)                 # the stick is plugged in
+
+    # Every key the strip offers leaves its screen or is taken by the flow.
+    cases = [
+        (lambda: _flow(Screen.WELCOME, **classic), "1Q"),
+        (lambda: _flow(Screen.INSTRUCTIONS, **classic), "YN"),
+        (lambda: _started("SHORT"), "YN"),
+        (lambda: _flow(Screen.GAME_SELECTION), "12345"),
+        (lambda: _original(_flow(Screen.GAME_SELECTION, **classic)), "1234"),
+    ]
+    for make, keys in cases:
+        assert touch.strip_keys(make()) == keys
+        for name in keys:
+            flow = make()
+            r.set_front_end(flow.front_end)
+            start = flow.screen
+            _press(r, touch, flow, name)
+            assert flow.screen is not start, (start, name)
+
+    # CLASSIC selection: 1 and 2 arrive without the Ctrl chord, by the pad's
+    # select buttons, exactly once each.
+    flow = _original(_flow(Screen.GAME_SELECTION, **classic))
+    r.set_front_end(FrontEnd.CLASSIC)
+    touch.key("2", flow)
+    from alien_remake.core.flow import InputEvent
+    assert r.poll_input(Screen.GAME_SELECTION) == [InputEvent.SELECT_SHORT]
+    assert r.poll_input(Screen.GAME_SELECTION) == []
+
+    # K in play is the desktop's skip-turn key, and only with turns on.
+    p, pflow = _play(pointer=False)
+    tp = TouchInput(p)
+    p._turns_on = True
+    tp.key("K", pflow)
+    p.poll_input(Screen.PLAYING)
+    assert p.poll_skip_turn() is True
+
+
+@check
+def labels_come_from_the_games_charset() -> None:
+    r = _renderer()
+    touch = TouchInput(r)
+    for text in ("1", "2", "3", "4", "5", "Q", "Y", "N", "K"):
+        got = touch.label(text)
+        assert got is not None, text
+        w, h, data = got
+        assert (w, h) == (8 * len(text), 8) and len(data) == w * h
+        assert 0 < data.count(255) < w * h and set(data) <= {0, 255}
+
+
+@check
 def posted_events_drain_once() -> None:
     pglite.post(pglite.key_event("y"))
     import pygame
@@ -157,6 +333,7 @@ if __name__ == "__main__":
     for fn in CHECKS:
         if only and fn.__name__ not in only:
             continue
+        pglite.detach_joystick()         # each check plugs in its own
         pglite._EVENTS.clear()
         fn()
         print(f"ok {fn.__name__}")

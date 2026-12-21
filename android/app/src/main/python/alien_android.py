@@ -67,6 +67,8 @@ class AndroidBackend:
         self._seq = 0
         self._quit = False
         self.screen_name = ""
+        self.strip = ""
+        self.cursor_moves = 0
         self.border = _argb((0, 0, 0))
         self._draw_ms: deque[float] = deque(maxlen=60)
         self._frame_at: deque[float] = deque(maxlen=61)
@@ -80,7 +82,11 @@ class AndroidBackend:
     def poll_input(self, screen: Screen) -> list[InputEvent]:
         """The desktop's own `poll_input` (it drains the touches pglite holds),
         then any events the debug test hook pushed."""
+        menu = self._renderer._menu
+        before = menu.cursor if menu is not None else None
         events = self._renderer.poll_input(screen)
+        if menu is not None and menu.cursor != before:
+            self.cursor_moves += 1   # for the HUD: measures the stick's repeat
         with self._lock:
             extra, self._events = self._events, []
         return events + extra
@@ -103,11 +109,13 @@ class AndroidBackend:
         r.draw(flow)
         data = r._surface.rgb.tobytes()  # 320x200 RGB, row-major
         border = _argb(r._last_border)
+        strip = _touch.strip_keys(flow) if _touch is not None else ""
         t1 = time.perf_counter()
         with self._lock:
             self._latest = data
             self._seq += 1
             self.border = border
+            self.strip = strip
             self.screen_name = flow.screen.name
             self._draw_ms.append((t1 - t0) * 1000.0)
             self._frame_at.append(t1)
@@ -125,12 +133,13 @@ class AndroidBackend:
         self._quit = True
 
     # --- for the host ------------------------------------------------------
-    def take(self, last_seq: int) -> "tuple[int, bytes | None, int]":
-        """The newest frame if newer than ``last_seq``, with its border colour."""
+    def take(self, last_seq: int) -> "tuple[int, bytes | None, int, str]":
+        """The newest frame if newer than ``last_seq``, with its border colour
+        and the key strip for the screen it shows."""
         with self._lock:
             if self._seq == last_seq:
-                return self._seq, None, self.border
-            return self._seq, self._latest, self.border
+                return self._seq, None, self.border, self.strip
+            return self._seq, self._latest, self.border, self.strip
 
     def loop_fps(self) -> float:
         with self._lock:
@@ -145,6 +154,9 @@ class AndroidBackend:
         return sum(ms) / len(ms) if ms else 0.0
 
 
+#: Every label the on-screen controls show, in the game's own charset.
+LABELS = ("1", "2", "3", "4", "5", "Q", "Y", "N", "K", "fire", "back")
+_labels: "dict[str, tuple[int, int, bytes] | None]" = {}
 _backend: AndroidBackend | None = None
 _touch: TouchInput | None = None
 _flow: GameFlow | None = None
@@ -248,13 +260,17 @@ def start(work_dir: str, nib_path: str) -> str:
                               reference_dir=work / "no-supplied-art")
     _backend = AndroidBackend(renderer)
     _touch = TouchInput(renderer)
+    # Rendered here, before the game loop starts, so the UI thread never
+    # draws text through the renderer while the loop is using it.
+    for text in LABELS:
+        _labels[text] = _touch.label(text)
     _flow = _new_flow(renderer)
     _music = IntroLoop(prg, cache_dir=work / "music")
     threading.Thread(target=_run, args=(_flow, _backend), daemon=True).start()
     return f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
 
 
-def take_frame(last_seq: int) -> "tuple[int, bytes | None, int]":
+def take_frame(last_seq: int) -> "tuple[int, bytes | None, int, str]":
     assert _backend is not None
     return _backend.take(last_seq)
 
@@ -271,16 +287,31 @@ def touch_tap(fx: float, fy: float) -> None:
         _touch.tap(fx, fy)
 
 
-def tap() -> None:
-    """A tap outside the picture: FIRE (the title's skip is ABANDON).
+def touch_stick(dx: int, dy: int) -> None:
+    """The on-screen stick: -1/0/+1 each way, (0, 0) when let go."""
+    if _touch is not None:
+        _touch.stick(dx, dy)
 
-    Interim, until the on-screen stick and buttons (box P3) take the margins.
-    """
-    if _backend is None or _flow is None:
-        return
-    _backend.push(
-        InputEvent.ABANDON if _flow.screen is Screen.TITLE else InputEvent.FIRE
-    )
+
+def touch_fire() -> None:
+    if _touch is not None:
+        _touch.fire()
+
+
+def touch_back() -> None:
+    if _touch is not None:
+        _touch.back()
+
+
+def touch_key(name: str) -> None:
+    """One key of the strip (`TouchInput.strip_keys`)."""
+    if _touch is not None and _flow is not None:
+        _touch.key(name, _flow)
+
+
+def label(text: str) -> "tuple[int, int, bytes] | None":
+    """A control's label in the game's charset: (w, h, 1 byte a pixel)."""
+    return _labels.get(text)
 
 
 def send(event_name: str) -> bool:
@@ -371,8 +402,12 @@ def stats() -> str:
         else f"music emulating x{ratio:.1f}" if _music is not None and _music.emulating
         else "music looped"
     )
+    menu = _backend._renderer._menu
+    panel = (f"  cur {menu.cursor} moves {_backend.cursor_moves}"
+             f" crew {menu.selected_crew}"
+             if menu is not None and _backend.screen_name == "PLAYING" else "")
     return (
-        f"{_backend.screen_name}  loop {_backend.loop_fps():.1f} fps  "
+        f"{_backend.screen_name}{panel}  loop {_backend.loop_fps():.1f} fps  "
         f"draw {_backend.draw_ms():.2f} ms  {music}"
         f"  underruns {_underruns}"
     )

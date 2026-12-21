@@ -14,11 +14,12 @@ The choices this module does make are the owner's (DEC-048 in
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from alien_remake.render import pglite
 
 if TYPE_CHECKING:  # pragma: no cover
+    from alien_remake.core.flow import GameFlow
     from alien_remake.render.pygame_app import PygameRenderer
 
 #: The smallest touch target Android's accessibility guidance allows, in dp.
@@ -49,6 +50,85 @@ class TouchInput:
     def __init__(self, renderer: PygameRenderer) -> None:
         self._renderer = renderer
         self._desktop_slop = renderer.POINTER_SLOP
+        #: The on-screen stick is a joystick to the renderer: it finds it at
+        #: the next ``poll_input`` (a hot-plug) and polls it every frame.
+        self._stick = pglite.attach_joystick()
+
+    def stick(self, dx: int, dy: int) -> None:
+        """The on-screen stick's direction: dx -1/0/+1 (left/right), dy
+        -1/0/+1 (up/down); (0, 0) when released.
+
+        **P3.** Only the position is passed on. The renderer's
+        ``_poll_joystick`` fires once on the push and then repeats at
+        `constants.JOY_REPEAT_HZ` (7.83 Hz, T5 / DISC-358) while it is held,
+        exactly as for a real stick.
+        """
+        self._stick.set_direction(dx, dy)
+
+    def fire(self) -> None:
+        """The FIRE button: the desktop's Space key.
+
+        Space and the joystick button are the same fire in play
+        (``_handle_play_key(K_SPACE)``) and the same `InputEvent.FIRE` off
+        it. Space is used, not a pad button, because the desktop's pad path
+        swallows fire on GAME_SELECTION where UPDATED's highlight bar
+        (DEC-047) takes it from the keyboard.
+        """
+        pglite.post(pglite.key_event("SPACE"))
+
+    def back(self) -> None:
+        """The BACK button: the desktop's Escape key (backs out of the panel
+        in play, ABANDON elsewhere; it never closes the game, DISC-261/262)."""
+        pglite.post(pglite.key_event("ESCAPE"))
+
+    def strip_keys(self, flow: GameFlow) -> str:
+        """The keys the current screen reads that the stick, FIRE and BACK do
+        not already send, one character each, for the on-screen key strip.
+
+        **P4.** Read off `GameFlow`'s own handlers: WELCOME takes ``1`` and
+        ``Q``; the two Y-or-N prompts take ``Y`` and ``N``; GAME_SELECTION
+        takes one digit per row it draws (`_selection_row_events`, so no
+        ``5`` under ORIGINAL); play takes ``K`` (skip turn) only while turns
+        are on. Every other screen is left by FIRE, so its strip is empty.
+        """
+        from alien_remake.core.flow import Screen
+        screen = flow.screen
+        if screen is Screen.WELCOME:
+            return "1Q"
+        if screen in (Screen.INSTRUCTIONS, Screen.INTRO_PROMPT):
+            return "YN"
+        if screen is Screen.GAME_SELECTION:
+            return "12345"[:len(flow._selection_row_events())]
+        if screen is Screen.PLAYING and self._renderer._turns_on:
+            return "K"
+        return ""
+
+    def key(self, name: str, flow: GameFlow) -> None:
+        """One key of the strip, pressed.
+
+        A key press, as the desktop's keyboard sends it — except ``1`` and
+        ``2`` on GAME_SELECTION, which go through the joystick's two select
+        buttons: the CLASSIC front end reads those keys only with Ctrl held,
+        and the pad's buttons are the desktop's own chord-free way to the
+        same two events (DISC-248; the owner's choice, DEC-048).
+        """
+        from alien_remake.core.flow import Screen
+        from alien_remake.render import pygame_app
+        if flow.screen is Screen.GAME_SELECTION and name in ("1", "2"):
+            self._stick.pulse(pygame_app._JOY_BTN_SELECT_FULL if name == "1"
+                              else pygame_app._JOY_BTN_SELECT_SHORT)
+            return
+        pglite.post(pglite.key_event(name.lower()))
+
+    def label(self, text: str) -> tuple[int, int, bytes] | None:
+        """``text`` in the game's own charset as (width, height, one byte per
+        pixel: 255 ink, 0 paper), or None if a character is not in it."""
+        surf = self._renderer._render_c64_text(text, (255, 255, 255), (0, 0, 0))
+        if surf is None:
+            return None
+        w, h = surf.get_size()
+        rgb: Any = getattr(surf, "rgb")   # a pglite Surface: [h, w, 3] uint8
+        return w, h, bytes(rgb[:, :, 0].tobytes())
 
     def set_geometry(self, scale: int, density: float) -> int:
         """The phone's picture scale and screen density; returns the slop."""
