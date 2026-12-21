@@ -763,6 +763,22 @@ def install() -> types.ModuleType:
     return mod
 
 
+def enable_mixer() -> None:
+    """Give the installed module a working `pygame.mixer`
+    (:mod:`render.pglite_mixer`) in place of the silent stub.
+
+    Opt-in, because a mixer nobody pulls from only wastes the work of
+    rendering effects: the phone turns it on and plays what `pull` returns.
+    """
+    from alien_remake.render import pglite_mixer
+    mod = sys.modules.get("pygame")
+    if mod is None or not getattr(mod, "__pglite__", False):
+        raise RuntimeError("install() pglite first")
+    setattr(pglite_mixer, "error", error)   # `except pygame.error` must catch
+    setattr(mod, "mixer", pglite_mixer)
+    sys.modules["pygame.mixer"] = pglite_mixer
+
+
 class _NoKeys:
     def __getitem__(self, _: int) -> bool:
         return False

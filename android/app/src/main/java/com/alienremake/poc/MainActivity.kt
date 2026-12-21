@@ -25,6 +25,7 @@ import java.io.File
 class MainActivity : Activity() {
     private lateinit var view: GameView
     private var music: MusicThread? = null
+    private var sfx: SfxThread? = null
     private var testInput: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +105,7 @@ class MainActivity : Activity() {
                     view.status = report
                     view.attach(py)
                     music = MusicThread(py).also { it.start() }
+                    sfx = SfxThread(py).also { it.start() }
                 }
             } catch (e: Throwable) {
                 runOnUiThread { view.status = "Start failed: ${e.message}" }
@@ -148,11 +150,13 @@ class MainActivity : Activity() {
         super.onResume()
         goImmersive()
         music?.paused = false
+        sfx?.paused = false
     }
 
     override fun onPause() {
         super.onPause()
         music?.paused = true
+        sfx?.paused = true
     }
 
     companion object {

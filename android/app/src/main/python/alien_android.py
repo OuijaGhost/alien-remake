@@ -27,11 +27,13 @@ import traceback
 from collections import deque
 from pathlib import Path
 
-from alien_remake.render import pglite
+from alien_remake.render import pglite, pglite_mixer
 
 pglite.install()  # before anything imports pygame
+pglite.enable_mixer()  # the effects are mixed in numpy; `sfx_chunk` plays them
 
 from alien_remake.app import run_app  # noqa: E402
+from alien_remake.audio import sfx  # noqa: E402
 from alien_remake.audio.intro import JIFFY_HZ, IntroLoop  # noqa: E402
 from alien_remake import assets, settings  # noqa: E402
 from alien_remake.__main__ import (  # noqa: E402
@@ -176,6 +178,8 @@ _music: IntroLoop | None = None
 _music_on = False
 _music_ratio: deque[float] = deque(maxlen=30)
 _underruns = 0
+_sfx_underruns = 0
+_sfx_live = 0     # chunks pulled with an effect sounding, for the HUD
 
 
 def _find_alien_prg(work: Path, nib: Path) -> Path:
@@ -253,6 +257,11 @@ def start(work_dir: str, nib_path: str, trace_seed: int = -1,
     (work / "data").mkdir(parents=True, exist_ok=True)
     os.chdir(work)
     prg = _find_alien_prg(work, Path(nib_path))
+    # The effects, rendered once from the game's own SID writes, exactly as
+    # the desktop's `--derive-assets` writes them (DISC-254): synthesising at
+    # first use would stall the frame the effect belongs to.
+    if assets.find("sfx_airlock.wav") is None:
+        sfx.export_all(work / assets.DERIVED_DIR)
     t1 = time.perf_counter()
     tiles = load_tiles(prg)
     renderer = PygameRenderer(scale=1, tiles=tiles, intro_wav=None,
@@ -383,6 +392,26 @@ def music_chunk(jiffies: int) -> "bytes | None":
     return data
 
 
+def sfx_rate() -> int:
+    """The effects mixer's rate: what the desktop opens its mixer at."""
+    return sfx.EXPORT_SAMPLE_RATE
+
+
+def sfx_chunk(frames: int) -> "bytes | None":
+    """The next ``frames`` of the effects mix, 16-bit mono, or None until the
+    game first opens its mixer. Silence while nothing is playing."""
+    global _sfx_live
+    data = pglite_mixer.pull(frames)
+    if data is not None and pglite_mixer.get_busy():
+        _sfx_live += 1
+    return data
+
+
+def note_sfx_underruns(count: int) -> None:
+    global _sfx_underruns
+    _sfx_underruns = count
+
+
 def note_underruns(count: int) -> None:
     """The AudioTrack's underrun count, for the HUD."""
     global _underruns
@@ -412,5 +441,5 @@ def stats() -> str:
     return (
         f"{_backend.screen_name}{panel}  loop {_backend.loop_fps():.1f} fps  "
         f"draw {_backend.draw_ms():.2f} ms  {music}"
-        f"  underruns {_underruns}"
+        f"  underruns {_underruns}  sfx {_sfx_live} u{_sfx_underruns}"
     )
