@@ -138,6 +138,9 @@ class MainActivity : Activity() {
                 if (intent.getBooleanExtra("digest", false)) {
                     Log.i("AlienProof", "digest ${py.callAttr("state_digest")}")
                 }
+                if (intent.hasExtra("sfxstress")) {
+                    Log.i("AlienProof", "sfxstress ${py.callAttr("sfx_stress", intent.getBooleanExtra("sfxstress", false))}")
+                }
                 if (intent.getBooleanExtra("crtbench", false)) {
                     // Off the UI thread: it takes a few seconds.
                     Thread {

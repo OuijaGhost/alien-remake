@@ -82,6 +82,10 @@ class AndroidBackend:
         self._go.set()
         self._paused_for = 0.0               # seconds spent parked, in all
         self.saves = 0
+        #: Test hook (box S2): fire an effect every second.
+        self.sfx_stress = False
+        self._stress_at = 0.0
+        self.stress_fired = 0
         self.border = _argb((0, 0, 0))
         self._draw_ms: deque[float] = deque(maxlen=60)
         self._frame_at: deque[float] = deque(maxlen=61)
@@ -170,6 +174,15 @@ class AndroidBackend:
         border = _argb(r._last_border)
         if self.recorder is not None:
             self.recorder.drawn(flow, r)
+        if self.sfx_stress and t0 - self._stress_at >= 1.0:
+            # Box S2's load: an effect started every second, through the
+            # renderer's own clips, on top of whatever the game plays.
+            self._stress_at = t0
+            names = [n for n in sfx.EFFECTS if n != "heartbeat"]
+            clip = r._sound(names[self.stress_fired % len(names)])
+            if clip is not None:
+                clip.play()  # type: ignore[attr-defined]
+                self.stress_fired += 1
         strip = _touch.strip_keys(flow) if _touch is not None else ""
         t1 = time.perf_counter()
         with self._lock:
@@ -361,6 +374,13 @@ def unpause() -> None:
     """`onResume`: carry on from where `pause` stopped."""
     if _backend is not None:
         _backend.resume()
+
+
+def sfx_stress(on: bool) -> bool:
+    """Test hook (box S2): start an effect every second while ``on``."""
+    if _backend is not None:
+        _backend.sfx_stress = bool(on)
+    return bool(on)
 
 
 def crt_bench(width: int, height: int, scale: int, frames: int = 90) -> str:
@@ -564,4 +584,5 @@ def stats() -> str:
         f"draw {_backend.draw_ms():.2f} ms  {music}"
         f"  underruns {_underruns}  sfx {_sfx_live} u{_sfx_underruns}"
         f"  saves {_backend.saves}"
+        + (f"  stress {_backend.stress_fired}" if _backend.sfx_stress else "")
     )
