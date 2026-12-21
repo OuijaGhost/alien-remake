@@ -66,6 +66,7 @@ Only what the phone forces:
    same game: the whole simulation (its random generator, queued orders and
    timers included), the turn order, and your place in the CONTROL panel.
    The desktop has no equivalent because nothing closes it behind your back.
+   Kept by the owner's decision (DEC-049, 2026-12-21).
 3. **The title tune is cut once, then looped.** On the very first launch the
    tune is emulated live until its loop can be cut (about 3.5 minutes of
    title music); the cut is the one the desktop's `intro.wav` /
@@ -140,3 +141,10 @@ Not yet measured on the phone (built and tested on the desktop):
   is expected to exceed the 33 ms frame budget; until it is measured there
   the phone does not draw the CRT look, whatever the options screen says;
 - the release build running on the phone, and a clean install.
+
+## DEC-049 — the game pauses and saves when the app leaves the foreground (owner, 2026-12-21)
+
+The one behaviour on the phone that is neither input nor on the desktop:
+leaving the app stops the game on the pass it is on, with no game time
+passing, and saves it; a killed app restores the same game on launch
+(`alien_remake.resume`). The owner was asked and chose to keep it.
