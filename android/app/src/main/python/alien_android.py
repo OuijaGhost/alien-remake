@@ -17,6 +17,7 @@ FIRE. Touch controls for play are the goal's P boxes.
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -30,7 +31,10 @@ pglite.install()  # before anything imports pygame
 
 from alien_remake.app import run_app  # noqa: E402
 from alien_remake.audio.intro import JIFFY_HZ, IntroLoop  # noqa: E402
-from alien_remake.__main__ import _LiveRules, apply_rules  # noqa: E402
+from alien_remake import assets, settings  # noqa: E402
+from alien_remake.__main__ import (  # noqa: E402
+    _build_parser, _LiveRules, apply_rules, current_options_of,
+)
 from alien_remake.core import options as options_module  # noqa: E402
 from alien_remake.core.flow import (  # noqa: E402
     GameFlow, GameMode, InputEvent, Screen, default_simulation,
@@ -156,12 +160,31 @@ def _run(flow: GameFlow, backend: AndroidBackend) -> None:
         _error = traceback.format_exc()
 
 
+def _launch_options() -> "tuple[dict[str, str], bool]":
+    """The settings file read as the desktop reads it, and whether this is
+    the first launch (the edition question). Same parser, same file format,
+    same `settings.apply` and `settings.is_first_run`."""
+    parser = _build_parser()
+    defaults = vars(parser.parse_args([]))
+    args = parser.parse_args([])
+    stored = settings.load()
+    if stored:
+        settings.apply(args, defaults, stored)
+    return current_options_of(args), settings.is_first_run(args, defaults)
+
+
 def _new_flow(renderer: PygameRenderer) -> GameFlow:
-    """A `GameFlow` wired as the desktop's `__main__.main` wires it: games are
-    built from the options screen's current values through the same
-    `apply_rules`, and a saved options change reaches the renderer and the
-    next game. (Persisting them to a settings file is box L1.)"""
-    flow = GameFlow()
+    """A `GameFlow` wired as the desktop's `__main__.main` wires it: started
+    from the saved settings, games built from the options screen's values
+    through the same `apply_rules`, and a saved change applied to the
+    renderer and the next game, then written to the settings file."""
+    current, first_run = _launch_options()
+    front = (FrontEnd.CLASSIC if current.get("front_end") == "classic"
+             else FrontEnd.QUICK)
+    flow = GameFlow(front_end=front, ask_edition=first_run,
+                    current_options=current)
+    renderer.set_front_end(front)
+    renderer.set_pointer_enabled(options_module.pointer_allowed(current))
     live = _LiveRules(
         alien_start=AlienStart.ORIGINAL, jones=JonesCatch.PATIENT,
         death=DeathVariant.ORIGINAL, android=AndroidVariant.ORIGINAL,
@@ -182,6 +205,7 @@ def _new_flow(renderer: PygameRenderer) -> GameFlow:
         flow.set_front_end(front)
         renderer.set_front_end(front)
         renderer.set_pointer_enabled(options_module.pointer_allowed(values))
+        settings.save(values)
 
     flow._sim_factory = make_sim  # type: ignore[assignment]
     flow.on_options_saved = options_saved
@@ -198,6 +222,12 @@ def start(work_dir: str, nib_path: str) -> str:
     sys.setswitchinterval(0.0005)
     t0 = time.perf_counter()
     work = Path(work_dir)
+    # Everything the game writes goes to the app's private storage: settings
+    # and logs (`assets._user_data_dir`, via its override), and anything
+    # resolved against the working directory (`out/`).
+    os.environ[assets.HOME_VAR] = str(work / "data")
+    (work / "data").mkdir(parents=True, exist_ok=True)
+    os.chdir(work)
     prg = _find_alien_prg(work, Path(nib_path))
     t1 = time.perf_counter()
     tiles = load_tiles(prg)
