@@ -124,6 +124,96 @@ def load_prg(path: Path) -> tuple[int, bytes]:
     return raw[0] | (raw[1] << 8), raw[2:]
 
 
+class IntroStream:
+    """The original player, run one jiffy at a time, for live playback.
+
+    :func:`render_intro` renders a fixed length up front for the WAV files; a
+    backend that plays the tune *live* (the Android proof of concept) instead
+    needs the same emulation a jiffy at a time, for as long as the title is
+    up. Both go through this class, so they cannot drift apart: the batch
+    render is literally this loop run ``n`` times. Run past one cycle, the
+    player repeats itself exactly (DISC-372), so live playback needs no splice.
+    """
+
+    def __init__(self, prg_path: Path = DEFAULT_PRG, *, sample_rate: int = 44_100) -> None:
+        load_addr, body = load_prg(prg_path)
+        if load_addr != PRG_LOAD_ADDR:
+            raise ValueError(
+                f"expected ALIEN.prg to load at ${PRG_LOAD_ADDR:04X}, "
+                f"got ${load_addr:04X}"
+            )
+        self.sample_rate = sample_rate
+        bus = MemoryBus()
+        bus.load(load_addr, body)
+        self.synth = synth = SidSynth(sample_rate=sample_rate)
+        #: The jiffy being serviced; init-phase writes are logged as frame -1.
+        self.frame = -1
+        #: Every SID write as ``(jiffy_frame, register_offset, value)``.
+        self.writes: list[tuple[int, int, int]] = []
+        # The CPU cycle the envelopes were last brought up to inside this IRQ:
+        # each SID access first runs them for the cycles since (PV-46), so the
+        # player's gate-off, four stores and gate-on (`$9135`-`$9149`, 26
+        # cycles) let the release act as it does on the chip.
+        self._synced = 0
+
+        def sync_envelopes() -> None:
+            synth.advance_envelopes(cpu.cycles - self._synced)
+            self._synced = cpu.cycles
+
+        def on_write(addr: int, value: int) -> None:
+            if SID_BASE <= addr <= SID_LAST:
+                if self.frame >= 0:
+                    sync_envelopes()
+                synth.write(addr - SID_BASE, value)
+                self.writes.append((self.frame, addr - SID_BASE, value))
+
+        def read_env3() -> int:
+            sync_envelopes()
+            return synth.env3
+
+        bus.write_listener = on_write
+        # Every simulated interrupt is a CIA jiffy tick: $D019 reads "no raster
+        # IRQ pending", steering $4D08 down the music/game-tick branch (see
+        # module docs; the raster branch is an audio-silent no-op in the intro
+        # phase).
+        bus.read_hooks[VIC_IRQ_FLAG] = lambda: 0x00
+        # The player modulates the filter with voice 3's envelope each jiffy.
+        bus.read_hooks[SID_ENV3] = read_env3
+        bus.read_hooks[SID_OSC3] = lambda: 0x00  # unused on the intro path
+
+        self._cpu = cpu = Cpu(bus)
+        # The game's own boot-time init, exactly as SYS 16384 runs it.
+        cpu.call(ENTRY_INIT_IRQ, max_instructions=1_000)
+        cpu.call(ENTRY_INIT_MUSIC, max_instructions=10_000)
+        self._samples_per_frame = sample_rate / JIFFY_HZ
+        self._pending = 0.0
+
+    def step(self) -> int:
+        """Service one jiffy and synthesize its audio; return samples added."""
+        self.frame += 1
+        cpu = self._cpu
+        self._synced = cpu.cycles
+        cpu.pc = IRQ_HANDLER
+        cpu.run(stop=lambda pc: pc >= KERNAL_BASE, max_instructions=200_000)
+        self._pending += self._samples_per_frame
+        whole = int(self._pending)
+        self._pending -= whole
+        self.synth.render(whole)
+        return whole
+
+    def take_pcm16(self) -> bytes:
+        """Hand over (and forget) the samples rendered so far, as 16-bit PCM.
+
+        Live playback calls this after each batch of :meth:`step` so memory
+        stays flat however long the title is up; the write log is the one
+        thing that still grows, and is cleared here too.
+        """
+        pcm16 = self.synth.pcm16()
+        self.synth.pcm.clear()
+        self.writes.clear()
+        return pcm16
+
+
 def render_intro(
     prg_path: Path = DEFAULT_PRG,
     *,
@@ -131,72 +221,17 @@ def render_intro(
     sample_rate: int = 44_100,
 ) -> IntroRender:
     """Emulate the original player for ``seconds`` and synthesize the audio."""
-    load_addr, body = load_prg(prg_path)
-    if load_addr != PRG_LOAD_ADDR:
-        raise ValueError(
-            f"expected ALIEN.prg to load at ${PRG_LOAD_ADDR:04X}, "
-            f"got ${load_addr:04X}"
-        )
-    bus = MemoryBus()
-    bus.load(load_addr, body)
-    synth = SidSynth(sample_rate=sample_rate)
-
-    frame = -1  # init-phase writes are logged as frame -1
-    writes: list[tuple[int, int, int]] = []
-    # The CPU cycle the envelopes were last brought up to inside this IRQ:
-    # each SID access first runs them for the cycles since (PV-46), so the
-    # player's gate-off, four stores and gate-on (`$9135`-`$9149`, 26 cycles)
-    # let the release act as it does on the chip.
-    synced = 0
-
-    def sync_envelopes() -> None:
-        nonlocal synced
-        synth.advance_envelopes(cpu.cycles - synced)
-        synced = cpu.cycles
-
-    def on_write(addr: int, value: int) -> None:
-        if SID_BASE <= addr <= SID_LAST:
-            if frame >= 0:
-                sync_envelopes()
-            synth.write(addr - SID_BASE, value)
-            writes.append((frame, addr - SID_BASE, value))
-
-    def read_env3() -> int:
-        sync_envelopes()
-        return synth.env3
-
-    bus.write_listener = on_write
-    # Every simulated interrupt is a CIA jiffy tick: $D019 reads "no raster
-    # IRQ pending", steering $4D08 down the music/game-tick branch (see module
-    # docs; the raster branch is an audio-silent no-op in the intro phase).
-    bus.read_hooks[VIC_IRQ_FLAG] = lambda: 0x00
-    # The player modulates the filter with voice 3's envelope each jiffy.
-    bus.read_hooks[SID_ENV3] = read_env3
-    bus.read_hooks[SID_OSC3] = lambda: 0x00  # unused on the intro path
-
-    cpu = Cpu(bus)
-    # The game's own boot-time init, exactly as SYS 16384 runs it.
-    cpu.call(ENTRY_INIT_IRQ, max_instructions=1_000)
-    cpu.call(ENTRY_INIT_MUSIC, max_instructions=10_000)
-
+    stream = IntroStream(prg_path, sample_rate=sample_rate)
     n_frames = round(seconds * JIFFY_HZ)
-    samples_per_frame = sample_rate / JIFFY_HZ
-    pending = 0.0
     frame_ends: list[int] = []
-    for frame in range(n_frames):
-        synced = cpu.cycles
-        cpu.pc = IRQ_HANDLER
-        cpu.run(stop=lambda pc: pc >= KERNAL_BASE, max_instructions=200_000)
-        pending += samples_per_frame
-        whole = int(pending)
-        pending -= whole
-        synth.render(whole)
-        frame_ends.append(len(synth.pcm))
+    for _ in range(n_frames):
+        stream.step()
+        frame_ends.append(len(stream.synth.pcm))
     return IntroRender(
         sample_rate=sample_rate,
         frames=n_frames,
-        sid_writes=writes,
-        synth=synth,
+        sid_writes=stream.writes,
+        synth=stream.synth,
         frame_ends=frame_ends,
     )
 
