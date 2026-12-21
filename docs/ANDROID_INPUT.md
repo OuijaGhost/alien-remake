@@ -1,8 +1,9 @@
-# Android input map (box P1) — for the owner's sign-off
+# Android input map (box P1) — signed off (DEC-048)
 
 The phone feeds **only inputs the desktop already accepts**, through the
 desktop's own entry points. Nothing here adds a rule; where a choice has no
-ROM or desktop basis it is marked **[owner]** and needs your decision.
+ROM or desktop basis it is marked **[owner]**; the owner signed off all
+three as proposed on 2026-12-20 (DEC-048, at the end).
 Desktop facts below were read from `render/pygame_app.py` (`pa`),
 `core/flow.py` and `core/menu.py`; line numbers as of commit 98a9b5e.
 
@@ -28,8 +29,8 @@ space left and right of it holds the controls, never over the picture.
   on PLAYING, ABANDON elsewhere — pa:1544-1558).
 - **Right margin, below: a key strip** showing only the keys the current
   screen reads (table below), e.g. `1 ALIEN  Q QUIT` on WELCOME, `Y  N` on
-  the instructions prompt. **[owner]** the strip's look (C64-font labels on
-  the border colour is the proposal).
+  the instructions prompt. **[owner]** the strip's look: C64-font labels on
+  the border colour (signed off, DEC-048).
 - **Picture: tap = pointer** (UPDATED only).
 
 ## Per screen: what the phone must be able to send
@@ -55,11 +56,12 @@ space left and right of it holds the controls, never over the picture.
 **Ctrl+1 / Ctrl+2 on the selection screen** (the CLASSIC front end's chord,
 pa:1573-1579): the phone sends what the joystick sends — buttons 0/1 →
 SELECT_FULL/SHORT — so the strip's `1`/`2` there go through the joystick
-path, which the desktop already accepts without the chord. **[owner]** OK?
+path, which the desktop already accepts without the chord. **[owner]**
+signed off (DEC-048).
 
 **Not mapped** (desktop-only or developer): F11/Alt+Enter fullscreen (the
 phone is always full screen), F1–F5 developer keys (only with DEVELOPER on;
-proposal: not on the phone), window close (Android's own back/home is box L3).
+not on the phone — signed off, DEC-048), window close (Android's own back/home is box L3).
 
 ## Implementation notes (for P2–P4, after sign-off)
 
@@ -73,3 +75,17 @@ proposal: not on the phone), window close (Android's own back/home is box L3).
   `_handle_play_key` with the same `K_*` the joystick uses.
 - Repeat: the renderer's own joystick repeat logic is reused, not re-timed in
   Kotlin, so ORIGINAL keeps the measured 7.83 Hz (T5, DISC-358).
+
+## DEC-048 — the phone's input choices (owner, 2026-12-20)
+
+The three points above with no ROM or desktop basis were decided by the
+owner, as proposed:
+
+1. The key strip shows C64-font labels on the border colour, and only the
+   keys the current screen reads.
+2. On GAME_SELECTION the strip's `1`/`2` go through the joystick path
+   (buttons 0/1 → SELECT_FULL/SHORT), which the desktop accepts without the
+   CLASSIC front end's Ctrl chord.
+3. The developer keys F1–F5 are not on the phone.
+
+Everything else on this page feeds only events the desktop already accepts.
