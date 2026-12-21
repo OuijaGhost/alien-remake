@@ -30,7 +30,14 @@ pglite.install()  # before anything imports pygame
 
 from alien_remake.app import run_app  # noqa: E402
 from alien_remake.audio.intro import JIFFY_HZ, IntroLoop  # noqa: E402
-from alien_remake.core.flow import GameFlow, InputEvent, Screen  # noqa: E402
+from alien_remake.__main__ import _LiveRules, apply_rules  # noqa: E402
+from alien_remake.core import options as options_module  # noqa: E402
+from alien_remake.core.flow import (  # noqa: E402
+    GameFlow, GameMode, InputEvent, Screen, default_simulation,
+)
+from alien_remake.core.modes import (  # noqa: E402
+    AlienStart, AndroidVariant, DeathVariant, FrontEnd, JonesCatch,
+)
 from alien_remake.render.pygame_app import PygameRenderer  # noqa: E402
 from alien_remake.render.tiles import load as load_tiles  # noqa: E402
 from alientools import cli  # noqa: E402
@@ -149,6 +156,38 @@ def _run(flow: GameFlow, backend: AndroidBackend) -> None:
         _error = traceback.format_exc()
 
 
+def _new_flow(renderer: PygameRenderer) -> GameFlow:
+    """A `GameFlow` wired as the desktop's `__main__.main` wires it: games are
+    built from the options screen's current values through the same
+    `apply_rules`, and a saved options change reaches the renderer and the
+    next game. (Persisting them to a settings file is box L1.)"""
+    flow = GameFlow()
+    live = _LiveRules(
+        alien_start=AlienStart.ORIGINAL, jones=JonesCatch.PATIENT,
+        death=DeathVariant.ORIGINAL, android=AndroidVariant.ORIGINAL,
+        weapon_breach_gates=False,
+    )
+    apply_rules(live, flow.options.values)  # every field, from the values
+
+    def make_sim(mode: GameMode, _dv: DeathVariant) -> object:
+        return default_simulation(
+            mode, live.death, live.alien_start, live.jones, live.android,
+            live.weapon_breach_gates,
+        )
+
+    def options_saved(values: dict[str, str]) -> None:
+        apply_rules(live, values)
+        front = (FrontEnd.CLASSIC if values.get("front_end") == "classic"
+                 else FrontEnd.QUICK)
+        flow.set_front_end(front)
+        renderer.set_front_end(front)
+        renderer.set_pointer_enabled(options_module.pointer_allowed(values))
+
+    flow._sim_factory = make_sim  # type: ignore[assignment]
+    flow.on_options_saved = options_saved
+    return flow
+
+
 def start(work_dir: str, nib_path: str) -> str:
     """Decode the disk if needed, then start the game loop on its own thread."""
     global _backend, _flow, _music
@@ -165,7 +204,7 @@ def start(work_dir: str, nib_path: str) -> str:
     renderer = PygameRenderer(scale=1, tiles=tiles, intro_wav=None,
                               reference_dir=work / "no-supplied-art")
     _backend = AndroidBackend(renderer)
-    _flow = GameFlow()
+    _flow = _new_flow(renderer)
     _music = IntroLoop(prg, cache_dir=work / "music")
     threading.Thread(target=_run, args=(_flow, _backend), daemon=True).start()
     return f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
@@ -202,6 +241,16 @@ def send(event_name: str) -> bool:
         return False
     _backend.push(event)
     return True
+
+
+def profile(name: str) -> str:
+    """Test hook: switch every option to a preset (``original``/``updated``)
+    and commit it, as choosing the preset row on the options screen does."""
+    if _flow is None:
+        return ""
+    _flow.options.apply_profile(name)
+    _flow._commit_options()
+    return options_module.profile_of(_flow.options.values)
 
 
 def screen() -> str:
