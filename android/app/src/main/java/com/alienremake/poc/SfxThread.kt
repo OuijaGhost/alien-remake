@@ -3,28 +3,25 @@ package com.alienremake.poc
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import com.chaquo.python.PyObject
 
 /**
- * Plays the game's sound effects: Python's `sfx_chunk` is the desktop's own
- * effect code mixed in numpy (`render/pglite_mixer.py`), 20 ms at a time.
+ * Plays the game's sound effects from [SfxMixer], 20 ms at a time.
  *
  * Its own track, beside the title tune's, so Android mixes the two and the
  * effects keep a small buffer: an effect is heard within the buffer's length
- * of the frame that raised it. Silence is written while nothing sounds so the
- * track never has to restart.
+ * of the frame that raised it. It never calls Python. Silence is written while
+ * nothing sounds so the track never has to restart.
  */
-class SfxThread(private val py: PyObject) : Thread("sfx") {
+class SfxThread(private val mixer: SfxMixer, private val rate: Int) : Thread("sfx") {
     @Volatile var paused = false
     /** Cleared when the activity is destroyed: the thread ends and frees its track. */
     @Volatile var running = true
 
     override fun run() {
-        val rate = py.callAttr("sfx_rate").toInt()
         val minBuf = AudioTrack.getMinBufferSize(
             rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )
-        val chunkFrames = rate / 50
+        val chunk = ShortArray(rate / 50)
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -40,7 +37,7 @@ class SfxThread(private val py: PyObject) : Thread("sfx") {
                     .build(),
             )
             // Small: three chunks, or the device's minimum if that is larger.
-            .setBufferSizeInBytes(maxOf(minBuf, chunkFrames * 2 * 3))
+            .setBufferSizeInBytes(maxOf(minBuf, chunk.size * 2 * 3))
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
@@ -51,15 +48,10 @@ class SfxThread(private val py: PyObject) : Thread("sfx") {
                 sleep(50)
                 continue
             }
-            val chunk = py.callAttr("sfx_chunk", chunkFrames)
-            if (chunk == null) {      // the game has not opened its mixer yet
-                sleep(50)
-                continue
-            }
             if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-            val pcm = chunk.toJava(ByteArray::class.java)
-            track.write(pcm, 0, pcm.size)
-            py.callAttr("note_sfx_underruns", track.underrunCount)
+            mixer.mix(chunk)
+            track.write(chunk, 0, chunk.size)
+            mixer.underruns = track.underrunCount
         }
         track.release()
     }

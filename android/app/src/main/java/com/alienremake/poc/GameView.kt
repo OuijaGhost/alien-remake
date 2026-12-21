@@ -164,7 +164,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 if (now - hudAt > 500_000_000L) {
                     hud = module.callAttr("stats").toString()
                     hudAt = now
-                    Log.i("AlienProof", "$hud | shown ${shownAt.size} fps convert %.2f ms strip [$strip]".format(convertMs))
+                    Log.i("AlienProof", "$hud | shown ${shownAt.size} fps convert %.2f ms strip [$strip] sfx plays ${SfxMixer.live.plays} u${SfxMixer.live.underruns}".format(convertMs))
                 }
             }
             val canvas = holder.lockHardwareCanvas() ?: continue
@@ -186,6 +186,11 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 if (module != null) {
                     canvas.drawBitmap(bitmap, null, Rect(lay.left, lay.top, lay.left + w, lay.top + h), pixelPaint)
                     drawControls(canvas, lay, border, module)
+                }
+                if (!showHud && hud.startsWith("Traceback")) {
+                    // The game loop stopped. Say so even where the read-out is
+                    // hidden: a frozen picture with no word is worse.
+                    canvas.drawText("The game stopped: " + hud.trim().lines().last(), 24f, 44f, hudPaint)
                 }
                 if (showHud) {
                     canvas.drawText(status, 24f, 44f, hudPaint)

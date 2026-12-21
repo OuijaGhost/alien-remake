@@ -26,11 +26,12 @@ import time
 import traceback
 from collections import deque
 from pathlib import Path
+from typing import Any
 
 from alien_remake.render import pglite, pglite_mixer
 
 pglite.install()  # before anything imports pygame
-pglite.enable_mixer()  # the effects are mixed in numpy; `sfx_chunk` plays them
+pglite.enable_mixer()  # the game gets a mixer; the host mixes (`SfxMixer.kt`)
 
 from alien_remake.app import run_app  # noqa: E402
 from alien_remake.audio import sfx  # noqa: E402
@@ -240,8 +241,6 @@ _music: IntroLoop | None = None
 _music_on = False
 _music_ratio: deque[float] = deque(maxlen=30)
 _underruns = 0
-_sfx_underruns = 0
-_sfx_live = 0     # chunks pulled with an effect sounding, for the HUD
 
 
 def _find_alien_prg(work: Path, nib: Path) -> Path:
@@ -299,8 +298,68 @@ def _traced_flow(renderer: PygameRenderer, work: Path, seed: int,
     return flow, Recorder(out, _backend._now, seed=seed, options=values)
 
 
+def sfx_selftest(java_mixer: Any) -> str:
+    """Debug builds: the Kotlin mixer against the numpy one, on this device.
+
+    The same clips and the same play/stop calls go through
+    `render.pglite_mixer` twice, once mixed in numpy and once handed to
+    ``java_mixer`` (a spare `SfxMixer`); every pulled chunk must be the same
+    bytes. Covers what the game uses: several voices at once, a clip played
+    twice over, a loop stopped part-way, a clip running out mid-chunk, a
+    reduced volume, and sums that clip at 16 bits. Run before the game loop
+    starts, so nothing else is using the mixer.
+    """
+    import numpy as np
+    rate = sfx.EXPORT_SAMPLE_RATE
+
+    def clip(samples: Any) -> pglite_mixer.Sound:
+        return pglite_mixer.Sound(
+            buffer=np.asarray(samples, dtype="<i2").tobytes())
+
+    def run(pull: Any) -> "list[bytes]":
+        pglite_mixer.init(frequency=rate, size=-16, channels=1)
+        ramp = clip(np.arange(-3000, 3000, 7))
+        loud = clip(np.full(700, 30000))
+        low = clip(np.full(900, -30000))
+        odd = clip(np.array([1000, -1000, 3, -3, 77, -77] * 50))
+        odd.set_volume(0.5)
+        out: list[bytes] = []
+        ramp.play()
+        out.append(pull(300))
+        loop = ramp.play(loops=-1)
+        loud.play()
+        loud.play()                      # 60000: clips high
+        out.append(pull(500))
+        odd.play(loops=1)                # twice over, at half volume
+        low.play()
+        low.play()                       # -60000: clips low
+        out.append(pull(450))
+        assert loop is not None
+        loop.stop()
+        out.append(pull(1200))           # everything runs out inside this
+        out.append(pull(64))             # silence
+        pglite_mixer.stop()
+        return out
+
+    pglite_mixer.quit()
+    pglite_mixer.set_sink(None)
+    want = run(lambda n: pglite_mixer.pull(n))
+    pglite_mixer.quit()
+    pglite_mixer.set_sink(java_mixer)
+    try:
+        got = run(lambda n: bytes(java_mixer.pull(n)))
+    finally:
+        pglite_mixer.set_sink(None)
+        pglite_mixer.quit()
+    same = [a == b for a, b in zip(want, got)]
+    loudest = max(abs(int(v)) for v in np.frombuffer(b"".join(want), "<i2"))
+    return (f"sfx selftest {'ok' if all(same) else 'DIFFERENT ' + str(same)}"
+            f" ({sum(len(w) for w in want) // 2} frames, peak {loudest})")
+
+
 def start(work_dir: str, nib_path: str, trace_seed: int = -1,
-          trace_profile: str = "") -> str:
+          trace_profile: str = "", sfx_sink: Any = None,
+          sfx_test: Any = None) -> str:
     """Decode the disk if needed, then start the game loop on its own thread.
 
     ``trace_seed`` >= 0 (debug builds only, from the launch intent) starts a
@@ -354,6 +413,11 @@ def start(work_dir: str, nib_path: str, trace_seed: int = -1,
     _backend.flow = _flow
     _music = IntroLoop(prg, cache_dir=work / "music")
     _report = f"disk {t1 - t0:.2f}s, setup {time.perf_counter() - t1:.2f}s"
+    if sfx_test is not None:
+        _report += ", " + sfx_selftest(sfx_test)
+    if sfx_sink is not None:
+        # From here the effects are mixed by the host (`SfxMixer.kt`).
+        pglite_mixer.set_sink(sfx_sink)
     if resumed:
         # Read before the loop thread starts, so it is the state as restored.
         _report += f", resumed {state_digest()}"
@@ -420,7 +484,8 @@ def state_digest() -> str:
     if _backend is None or _flow is None or _flow.sim is None:
         return "no game"
     from alien_remake.render.trace import panel_state, state_digest as digest
-    return f"{_flow.screen.name} {digest(_flow)} {panel_state(_backend._renderer)}"
+    return (f"{_flow.screen.name} tick {_flow.sim.state.tick} {digest(_flow)} "
+            f"{panel_state(_backend._renderer)}")
 
 
 def take_frame(last_seq: int) -> "tuple[int, bytes | None, int, str]":
@@ -538,21 +603,6 @@ def sfx_rate() -> int:
     return sfx.EXPORT_SAMPLE_RATE
 
 
-def sfx_chunk(frames: int) -> "bytes | None":
-    """The next ``frames`` of the effects mix, 16-bit mono, or None until the
-    game first opens its mixer. Silence while nothing is playing."""
-    global _sfx_live
-    data = pglite_mixer.pull(frames)
-    if data is not None and pglite_mixer.get_busy():
-        _sfx_live += 1
-    return data
-
-
-def note_sfx_underruns(count: int) -> None:
-    global _sfx_underruns
-    _sfx_underruns = count
-
-
 def note_underruns(count: int) -> None:
     """The AudioTrack's underrun count, for the HUD."""
     global _underruns
@@ -582,7 +632,7 @@ def stats() -> str:
     return (
         f"{_backend.screen_name}{panel}  loop {_backend.loop_fps():.1f} fps  "
         f"draw {_backend.draw_ms():.2f} ms  {music}"
-        f"  underruns {_underruns}  sfx {_sfx_live} u{_sfx_underruns}"
+        f"  underruns {_underruns}"
         f"  saves {_backend.saves}"
         + (f"  stress {_backend.stress_fired}" if _backend.sfx_stress else "")
     )

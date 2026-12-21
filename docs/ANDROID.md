@@ -22,7 +22,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - One ABI is built by default (`arm64-v8a`). For the x86_64 emulator add
   `-Pabis=arm64-v8a,x86_64`.
 - **Release:** `gradlew assembleRelease` gives a minified build (35.0 MB; the
-  two-ABI debug build was 63 MB). It is signed with your key when
+  two-ABI debug build was 63 MB). `app/proguard-rules.pro` keeps the methods
+  Python calls by name. It is signed with your key when
   `android/keystore.properties` exists (git-ignored; `storeFile`,
   `storePassword`, `keyAlias`, `keyPassword`), otherwise with this machine's
   debug key, which installs for testing but is not a release signature.
@@ -72,14 +73,15 @@ Only what the phone forces:
    title music); the cut is the one the desktop's `intro.wav` /
    `intro_loop.wav` use, byte for byte, and is cached. Until it is cached the
    title and selection screens run at about 18-26 fps.
-4. **The CRT look is not drawn yet** (see below).
+4. **The CRT look is not drawn** (measured too slow for every frame; see
+   the measurements).
 5. The window is always full screen and always landscape.
 
 ## How it stays the desktop's game
 
 | Piece | Where | What it does |
 |---|---|---|
-| Kotlin app | `android/` | Finds the disk, starts Python, shows frames, plays two audio tracks, passes touches on |
+| Kotlin app | `android/` | Finds the disk, starts Python, shows frames, plays the tune, mixes and plays the effects (`SfxMixer.kt`), passes touches on |
 | Bridge | `android/app/src/main/python/alien_android.py` | An `AppRenderer` for `run_app`: wraps the desktop renderer, hands out its 320x200 field |
 | pygame stand-in | `src/alien_remake/render/pglite.py`, `pglite_mixer.py` | The part of pygame the renderer and the sound code use, in numpy |
 | Touch | `src/alien_remake/render/touch.py` | Turns touches into the clicks, keys and joystick positions a desktop player produces |
@@ -100,7 +102,10 @@ Checks that hold it there (all in `tests/`, run by `pytest`):
   `GameState`, panel and screen after every pass. The same replay was run on
   sessions recorded on the phone.
 - **Sound:** `test_pglite_mixer.py`: every effect loads to the bytes pygame
-  holds, and voices are mixed as SDL mixes them. `test_audio_intro.py`: the
+  holds, and voices are mixed as SDL mixes them. On the phone the mixing is
+  done in Kotlin, told only which clip starts or stops on which channel (the
+  audio thread never waits for Python); a debug build checks at launch that
+  it gives the same bytes as the numpy mixer. `test_audio_intro.py`: the
   phone's looped tune is the desktop's files.
 - **Save:** `test_resume.py`: a restored game is equal to the saved one and
   stays equal through 500 further steps of play.
@@ -117,7 +122,8 @@ python tools/android/replay_trace.py trace.jsonl
 The trace holds inputs, clock values and state digests only. Debug builds
 also accept `adb shell am broadcast -a com.alienremake.poc.INPUT` with
 `--es event FIRE` (any `InputEvent`), `--es profile updated`,
-`--ez digest true` and `--ez crtbench true`, and show a frame-rate read-out.
+`--ez digest true`, `--ez sfxstress true` and `--ez crtbench true`, and show
+a frame-rate read-out.
 Release builds have none of these.
 
 ## Measurements (Pixel 10 Pro XL)
@@ -130,17 +136,28 @@ Release builds have none of these.
 | Title and selection, music looped | 29.4-29.7 fps loop, 30 shown | 2026-12-20 |
 | Held stick, 6.0 s | 47 cursor steps in each preset (7.83 Hz gives 47-48) | 2026-12-21 |
 | Touch-driven session replayed on desktop | ORIGINAL 3876 passes, UPDATED 3611: same state, panel and screen after every pass | 2026-12-21 |
-| Release APK | 34,955,795 bytes, no disk-derived file inside | 2026-12-21 |
+| Play with sound effects, UPDATED, 56 s | 30 fps shown, draw 16.2 ms median, 0 underruns on either audio track | 2026-12-21 |
+| Audio stress: an effect started every second for 90 s of play | 103 effects, 30 fps shown (min 29), draw 15.5 ms median, 0 underruns on either track; the same over 30 s of the selection screen with the tune | 2026-12-21 |
+| Kotlin effects mixer against the numpy one, on the phone | same bytes (checked at every launch of a debug build) | 2026-12-21 |
+| `am kill` in the background, then relaunch | a new process restored the game at the same tick (141) with the same state digest | 2026-12-21 |
+| 20 s in the background | 24 game ticks between two pauses 23.5 s apart, 3.5 s of them in front (185 if the background had counted) | 2026-12-21 |
+| System back key | backed out of a crew's menu; three more presses left the game in front and running | 2026-12-21 |
+| CRT chain, both presets, at the phone's canvas (481x216) | 10 ms a frame median, 17-21 ms at the 90th percentile, on top of 16 ms of drawing | 2026-12-21 |
+| Release APK | 34,972,179 bytes (the two-ABI debug build was 63,206,251), no disk-derived file inside; runs on the phone at 30 fps with effects | 2026-12-21 |
 
-Not yet measured on the phone (built and tested on the desktop):
+Not checked on the phone:
 
-- sound effects in play, and the 90-second audio stress run;
-- kill-and-relaunch restore, screen off/on, rotation;
-- the CRT chain's cost. On the development PC it is about 8 ms a frame at the
-  phone's size, and drawing is roughly four times slower on the phone, so it
-  is expected to exceed the 33 ms frame budget; until it is measured there
-  the phone does not draw the CRT look, whatever the options screen says;
-- the release build running on the phone, and a clean install.
+- the power key (screen off and on). It takes the same path as going home
+  and coming back, which is checked, but pressing it locks this phone;
+- turning the phone over. The app is fixed to landscape and keeps running
+  through the change rather than restarting;
+- a clean install from nothing (the first-launch disk picker), and a release
+  signed with a release key.
+
+**The CRT look is not drawn on the phone.** Its cost there fits the 33 ms
+frame on a typical frame and misses it on the slow ones (16 ms of drawing
+plus 10 ms median, 17-21 ms at the 90th percentile), so it is off. The CRT
+row of the options screen has no effect on the phone.
 
 ## DEC-049 — the game pauses and saves when the app leaves the foreground (owner, 2026-12-21)
 

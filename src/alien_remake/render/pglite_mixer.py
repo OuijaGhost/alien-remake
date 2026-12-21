@@ -19,6 +19,14 @@ What it reproduces of SDL_mixer, so the same calls give the same signal:
 * each channel is scaled by its volume (0..128) with integer arithmetic and
   the sum is clipped to 16 bits, as `SDL_MixAudioFormat` does.
 
+**A sink.** Pulling the mix through Python costs the game loop the
+interpreter lock on every chunk (measured on the phone: 150 calls a second
+took the frame from 15 ms to 24 ms). So the host may instead give a *sink*
+(:func:`set_sink`): this module then only tells it which clip starts on which
+channel and which channel stops, and the host mixes those same clips itself
+with the same arithmetic. Which channel is idle is then worked out from the
+clock (a clip's own length), since no samples pass through here.
+
 `pygame.mixer.music` is not here: the title tune has its own stream on the
 phone (`audio.intro.IntroLoop`).
 """
@@ -27,8 +35,9 @@ from __future__ import annotations
 
 import io
 import threading
+import time
 import wave
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -40,6 +49,27 @@ _lock = threading.Lock()
 #: (frequency, size, channels) once open, as `pygame.mixer.get_init`.
 _init: tuple[int, int, int] | None = None
 _requested: tuple[int, int, int] = (44100, -16, 2)
+
+
+class Sink(Protocol):
+    """The host's own mixer (see the module docstring)."""
+
+    def load(self, sound_id: int, pcm: bytes, channels: int) -> None: ...
+    def play(self, channel: int, sound_id: int, loops: int, volume: int) -> None: ...
+    def stop(self, channel: int) -> None: ...
+
+
+_sink: Sink | None = None
+_next_id = 0
+
+
+def set_sink(sink: Sink | None) -> None:
+    """Hand the mixing to ``sink`` (None takes it back). Stops everything."""
+    global _sink
+    with _lock:
+        for channel in _channels:
+            channel._clear()
+        _sink = sink
 
 
 class error(RuntimeError):
@@ -132,10 +162,15 @@ class Sound:
             self._pcm = _to_layout(frames, file_rate, rate, chans)
         self._rate = rate
         self._volume = MAX_VOLUME
+        global _next_id
+        _next_id += 1
+        self._id = _next_id
+        self._sunk: Sink | None = None      # the sink that has this clip
 
     def play(self, loops: int = 0, maxtime: int = 0, fade_ms: int = 0) -> Channel | None:
         with _lock:
             for channel in _channels:
+                channel._expire()
                 if channel._sound is None:
                     channel._start(self, loops)
                     return channel
@@ -173,22 +208,45 @@ class Channel:
         self._pos = 0
         self._loops = 0
         self._volume = MAX_VOLUME
+        self._ends_at: float | None = None
 
     def _start(self, sound: Sound, loops: int) -> None:
         self._sound = sound
         self._pos = 0
         self._loops = loops
         self._volume = MAX_VOLUME      # pygame resets it on every play
+        sink = _sink
+        if sink is not None:
+            if sound._sunk is not sink:
+                sink.load(sound._id, sound.get_raw(), _require()[2])
+                sound._sunk = sink
+            # With a sink no samples pass through here, so the end of a clip
+            # that is not looping for ever is told by the clock.
+            self._ends_at = (None if loops < 0 else
+                             time.perf_counter() + sound.get_length() * (loops + 1))
+            sink.play(self._index, sound._id, loops,
+                      self._volume * sound._volume // MAX_VOLUME)
 
     def _clear(self) -> None:
+        if self._sound is not None and _sink is not None:
+            _sink.stop(self._index)
         self._sound = None
         self._pos = 0
+
+    def _expire(self) -> None:
+        """With a sink: notice that this channel's clip has played out."""
+        if (_sink is not None and self._sound is not None
+                and self._ends_at is not None
+                and time.perf_counter() >= self._ends_at):
+            self._sound = None      # it ended by itself: nothing to stop
+            self._pos = 0
 
     def stop(self) -> None:
         with _lock:
             self._clear()
 
     def get_busy(self) -> bool:
+        self._expire()
         return self._sound is not None
 
     def set_volume(self, value: float, *_: Any) -> None:
@@ -238,7 +296,7 @@ def get_num_channels() -> int:
 
 
 def get_busy() -> bool:
-    return any(c._sound is not None for c in _channels)
+    return any(c.get_busy() for c in _channels)
 
 
 def stop() -> None:
@@ -249,6 +307,7 @@ def stop() -> None:
 
 def find_channel(force: bool = False) -> Channel | None:
     for channel in _channels:
+        channel._expire()
         if channel._sound is None:
             return channel
     return _channels[0] if force else None
@@ -260,8 +319,9 @@ def channel(index: int) -> Channel:
 
 def pull(frames: int) -> bytes | None:
     """The next ``frames`` of the mix as little-endian 16-bit PCM, or None
-    when the mixer is closed. Silence when nothing is playing."""
-    if _init is None:
+    when the mixer is closed or a sink is doing the mixing. Silence when
+    nothing is playing."""
+    if _init is None or _sink is not None:
         return None
     chans = _init[2]
     with _lock:

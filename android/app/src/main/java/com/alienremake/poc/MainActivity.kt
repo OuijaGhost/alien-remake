@@ -102,9 +102,13 @@ class MainActivity : Activity() {
                 val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
                 val seed = if (debug) intent.getIntExtra("trace", -1) else -1
                 val profile = if (debug) intent.getStringExtra("profile") ?: "" else ""
+                // The effects are mixed in Kotlin (SfxMixer); a debug build first
+                // has Python check a second mixer against its own, byte for byte.
                 val report = py.callAttr(
                     "start", filesDir.absolutePath, nib.absolutePath, seed, profile,
+                    SfxMixer.live, if (debug) SfxMixer() else null,
                 ).toString()
+                Log.i("AlienProof", "start: $report")
                 runOnUiThread {
                     this.py = py
                     // A game parked by an earlier activity of this process
@@ -114,7 +118,7 @@ class MainActivity : Activity() {
                     view.status = report
                     view.attach(py)
                     music = MusicThread(py).also { it.start() }
-                    sfx = SfxThread(py).also { it.start() }
+                    sfx = SfxThread(SfxMixer.live, py.callAttr("sfx_rate").toInt()).also { it.start() }
                 }
             } catch (e: Throwable) {
                 runOnUiThread { view.status = "Start failed: ${e.message}" }

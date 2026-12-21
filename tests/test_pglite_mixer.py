@@ -164,3 +164,57 @@ def test_the_desktops_cue_code_sounds_through_it() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ok movement cue" in result.stdout
     assert "ok looped siren" in result.stdout
+
+
+class _Sink:
+    """A host mixer that only writes down what it is told."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, ...]] = []
+
+    def load(self, sound_id: int, pcm: bytes, channels: int) -> None:
+        self.calls.append(("load", sound_id, len(pcm), channels))
+
+    def play(self, channel: int, sound_id: int, loops: int, volume: int) -> None:
+        self.calls.append(("play", channel, sound_id, loops, volume))
+
+    def stop(self, channel: int) -> None:
+        self.calls.append(("stop", channel))
+
+
+def test_a_sink_is_told_what_to_mix(mixers: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With a sink the same calls allocate the same channels; the samples go
+    to the sink once per clip, and a finished clip frees its channel by the
+    clock."""
+    now = [100.0]
+    monkeypatch.setattr(lite.time, "perf_counter", lambda: now[0])
+    sink = _Sink()
+    lite.set_sink(sink)
+    try:
+        blip = lite.Sound(io.BytesIO(_wav(_ramp(RATE // 10))))     # 0.1 s
+        siren = lite.Sound(io.BytesIO(_wav(_ramp(RATE // 2))))
+        a = blip.play()
+        b = siren.play(loops=-1)
+        c = blip.play()
+        assert a is not None and b is not None and c is not None
+        assert sink.calls == [
+            ("load", blip._id, RATE // 10 * 2, 1), ("play", 0, blip._id, 0, 128),
+            ("load", siren._id, RATE, 1), ("play", 1, siren._id, -1, 128),
+            ("play", 2, blip._id, 0, 128),                         # loaded once
+        ]
+        assert lite.pull(100) is None                              # not mixed here
+        assert a.get_busy() and b.get_busy()
+        now[0] += 0.11                                             # the blips end
+        assert not a.get_busy() and not c.get_busy() and b.get_busy()
+        sink.calls.clear()
+        d = blip.play(loops=1)                                     # twice: 0.2 s
+        assert d is a                                              # channel 0 again
+        now[0] += 0.15
+        assert d.get_busy()
+        now[0] += 0.10
+        assert not d.get_busy()
+        siren.stop()
+        assert sink.calls == [("play", 0, blip._id, 1, 128), ("stop", 1)]
+        assert not lite.get_busy()
+    finally:
+        lite.set_sink(None)
