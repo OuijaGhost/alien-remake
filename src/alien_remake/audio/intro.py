@@ -50,6 +50,7 @@ Run: ``python -m alien_remake.audio.intro [--seconds N] [--out out/intro.wav]``
 from __future__ import annotations
 
 import argparse
+import array
 import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -294,21 +295,156 @@ def write_intro(
     loop with no seam, and the loop's end meets its own start where the
     waveforms agree (:data:`SPLICE_SEARCH_JIFFIES`).
     """
-    first = LEAD_IN_JIFFIES + CYCLE_JIFFIES
     render = render_intro(
-        prg_path,
-        seconds=(first + CYCLE_JIFFIES + SPLICE_SEARCH_JIFFIES + 1) / JIFFY_HZ,
+        prg_path, seconds=SPLICE_RENDER_JIFFIES / JIFFY_HZ,
         sample_rate=sample_rate,
     )
-    # 6120 jiffies at 60 Hz is exactly 102 s, a whole number of samples.
-    period = CYCLE_JIFFIES * sample_rate // int(JIFFY_HZ)
-    start = render.frame_ends[first - 1]
-    span = render.frame_ends[first + SPLICE_SEARCH_JIFFIES - 1] - start
-    cut = _best_splice(render.synth.pcm, start, span, period)
+    cut, period = splice(render.synth.pcm, render.frame_ends, sample_rate)
     pcm = render.synth.pcm16()
     _write_pcm16(out_path, sample_rate, pcm[: cut * 2])
     _write_pcm16(loop_path(out_path), sample_rate, pcm[cut * 2 : (cut + period) * 2])
     return render
+
+
+#: How many jiffies :func:`write_intro` renders: the lead-in, two cycles and
+#: the splice search window past the first cycle's end, plus one.
+SPLICE_RENDER_JIFFIES = (
+    LEAD_IN_JIFFIES + 2 * CYCLE_JIFFIES + SPLICE_SEARCH_JIFFIES + 1
+)
+
+
+def splice(pcm: Sequence[float], frame_ends: Sequence[int],
+           sample_rate: int) -> tuple[int, int]:
+    """Where ``intro.wav`` ends and the loop begins, and the loop's length.
+
+    ``pcm`` and ``frame_ends`` are a render of at least
+    :data:`SPLICE_RENDER_JIFFIES` from the start. Shared by
+    :func:`write_intro` and :class:`IntroLoop`, so the desktop's files and the
+    phone's loop are cut at the same sample.
+    """
+    first = LEAD_IN_JIFFIES + CYCLE_JIFFIES
+    # 6120 jiffies at 60 Hz is exactly 102 s, a whole number of samples.
+    period = CYCLE_JIFFIES * sample_rate // int(JIFFY_HZ)
+    start = frame_ends[first - 1]
+    span = frame_ends[first + SPLICE_SEARCH_JIFFIES - 1] - start
+    return _best_splice(pcm, start, span, period), period
+
+
+class IntroLoop:
+    """The title tune as a stream that stops emulating once it can loop.
+
+    For a backend that cannot load ``intro.wav`` (the Android build). It plays
+    the same thing the desktop plays — the lead-in once, then the cycle
+    forever (DISC-372), cut by :func:`splice` — but it gets there live: the
+    player is emulated jiffy by jiffy (:class:`IntroStream`) until
+    :data:`SPLICE_RENDER_JIFFIES` exist, then the emulator is dropped and the
+    stream loops the samples it kept. With ``cache_dir`` the two cuts are
+    written there as ``intro.wav`` / ``intro_loop.wav`` (the desktop's own
+    format) and read back next time, so later runs emulate nothing.
+
+    :meth:`restart` goes back to the first sample, as the desktop does each
+    time the tune starts again.
+    """
+
+    def __init__(self, prg_path: Path = DEFAULT_PRG, *,
+                 cache_dir: Path | None = None,
+                 sample_rate: int = 44_100) -> None:
+        self.sample_rate = sample_rate
+        self._cache = cache_dir
+        self._pos = 0                       # next sample to hand out
+        self._pending = 0.0
+        self._intro: bytes | None = None    # set once cut (or cached)
+        self._loop: bytes | None = None
+        self._stream: IntroStream | None = None
+        # Kept until the cut: 12409 jiffies of doubles is ~73 MB, a Python
+        # list of the same floats about four times that.
+        self._pcm = array.array("d")
+        self._pcm16 = bytearray()
+        self._frame_ends: list[int] = []
+        if cache_dir is not None:
+            intro, loop = cache_dir / DEFAULT_OUT.name, cache_dir / LOOP_NAME
+            if intro.exists() and loop.exists():
+                got = _read_pcm16(intro, sample_rate), _read_pcm16(loop, sample_rate)
+                if got[0] is not None and got[1]:
+                    self._intro, self._loop = got[0], got[1]
+        if self._intro is None:
+            self._stream = IntroStream(prg_path, sample_rate=sample_rate)
+
+    @property
+    def emulating(self) -> bool:
+        """Whether the player is still being emulated (no loop yet)."""
+        return self._intro is None
+
+    def restart(self) -> None:
+        self._pos = 0
+        self._pending = 0.0
+
+    def take(self, jiffies: int) -> bytes:
+        """The next ``jiffies`` of audio as 16-bit PCM."""
+        self._pending += jiffies * self.sample_rate / JIFFY_HZ
+        n = int(self._pending)
+        self._pending -= n
+        end = self._pos + n
+        # Emulate ahead by the splice window: the cut is only known once
+        # :data:`SPLICE_RENDER_JIFFIES` exist, and nothing past it may have been
+        # handed out by then, or the first pass would play the continuous
+        # render there instead of the desktop's loop.
+        ahead = int((SPLICE_SEARCH_JIFFIES + 2) * self.sample_rate / JIFFY_HZ) + 1
+        while self._intro is None and len(self._pcm16) < (end + ahead) * 2:
+            self._emulate_one()
+        if self._intro is None:
+            out = bytes(self._pcm16[self._pos * 2:end * 2])
+        else:
+            out = self._looped(self._pos, n)
+        self._pos = end
+        return out
+
+    def _emulate_one(self) -> None:
+        stream = self._stream
+        assert stream is not None
+        stream.step()
+        self._pcm.extend(stream.synth.pcm)
+        self._pcm16 += stream.take_pcm16()
+        self._frame_ends.append(len(self._pcm))
+        if len(self._frame_ends) >= SPLICE_RENDER_JIFFIES:
+            cut, period = splice(self._pcm, self._frame_ends, self.sample_rate)
+            self._intro = bytes(self._pcm16[: cut * 2])
+            self._loop = bytes(self._pcm16[cut * 2:(cut + period) * 2])
+            self._stream, self._pcm, self._pcm16 = None, array.array("d"), bytearray()
+            self._frame_ends = []
+            if self._cache is not None:
+                _write_pcm16(self._cache / DEFAULT_OUT.name, self.sample_rate, self._intro)
+                _write_pcm16(self._cache / LOOP_NAME, self.sample_rate, self._loop)
+
+    def _looped(self, pos: int, n: int) -> bytes:
+        intro, loop = self._intro, self._loop
+        assert intro is not None and loop is not None
+        out = bytearray()
+        at = pos * 2
+        want = n * 2
+        while want:
+            if at < len(intro):
+                piece = intro[at:at + want]
+            else:
+                off = (at - len(intro)) % len(loop)
+                piece = loop[off:off + want]
+            out += piece
+            at += len(piece)
+            want -= len(piece)
+        return bytes(out)
+
+
+def _read_pcm16(path: Path, sample_rate: int) -> bytes | None:
+    """A mono 16-bit WAV's frames, or None if it is not one at ``sample_rate``."""
+    try:
+        with wave.open(str(path), "rb") as wav:
+            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (
+                1, 2, sample_rate,
+            ):
+                return None
+            return wav.readframes(wav.getnframes())
+    except (OSError, EOFError, wave.Error):
+        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
