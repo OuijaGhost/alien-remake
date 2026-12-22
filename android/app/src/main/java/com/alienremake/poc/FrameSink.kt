@@ -55,4 +55,28 @@ class FrameSink {
     fun stats(text: String) {
         stats = text
     }
+
+    /** Whether the screen the game is on has the tune (true until told). */
+    @Volatile var musicWanted = true
+        private set
+    private val musicLock = Object()
+
+    /**
+     * The game loop says when the tune starts and stops being wanted, so the
+     * music thread can sleep through play instead of asking Python thirty
+     * times a second whether there is anything to play.
+     */
+    fun music(wanted: Boolean) {
+        synchronized(musicLock) {
+            musicWanted = wanted
+            musicLock.notifyAll()
+        }
+    }
+
+    /** Sleep until the tune is wanted, or [millis] pass. */
+    fun awaitMusic(millis: Long) {
+        synchronized(musicLock) {
+            if (!musicWanted) musicLock.wait(millis)
+        }
+    }
 }

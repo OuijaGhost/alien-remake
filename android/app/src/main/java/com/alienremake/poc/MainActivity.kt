@@ -123,7 +123,7 @@ class MainActivity : Activity() {
                     view.status = report
                     view.sink = frames
                     view.attach(py)
-                    music = MusicThread(py).also { it.start() }
+                    music = MusicThread(py, frames).also { it.start() }
                     sfx = SfxThread(SfxMixer.live, py.callAttr("sfx_rate").toInt()).also { it.start() }
                 }
             } catch (e: Throwable) {

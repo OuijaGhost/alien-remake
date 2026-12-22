@@ -11,7 +11,11 @@ import com.chaquo.python.PyObject
  * then the loop cut it cached. `null` means the screen has no music: the
  * track is stopped and its buffer dropped at once, as the desktop stops.
  */
-class MusicThread(private val py: PyObject) : Thread("music") {
+class MusicThread(
+    private val py: PyObject,
+    /** Null on the debug pull path: the thread then polls, as it used to. */
+    private val sink: FrameSink? = null,
+) : Thread("music") {
     @Volatile var paused = false
     /** Cleared when the activity is destroyed: the thread ends and frees its track. */
     @Volatile var running = true
@@ -53,7 +57,11 @@ class MusicThread(private val py: PyObject) : Thread("music") {
                     track.pause()
                     track.flush()
                 }
-                sleep(30)
+                // Nothing to play on this screen. The game loop says when
+                // that changes; the timeout only bounds a missed wake-up.
+                // (Told the tune is wanted but given none: the two disagree for
+                // a frame at a change of screen, so ask again shortly.)
+                if (sink == null || sink.musicWanted) sleep(30) else sink.awaitMusic(500)
                 continue
             }
             if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()

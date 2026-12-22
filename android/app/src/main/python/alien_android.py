@@ -97,6 +97,7 @@ class AndroidBackend:
         self.frames_skipped = 0
         self._stats_at = 0.0
         self._prof: Any = None
+        self._music_wanted: "bool | None" = None
         self._prof_left = 0
         self.sfx_stress = False
         self._stress_at = 0.0
@@ -252,6 +253,13 @@ class AndroidBackend:
             sink.frame(buf.tobytes(), shape[0], shape[1], shape[2], shape[3],
                        border, strip)
 
+        if self.frame_sink is not None:
+            # Tell the host's music thread when the tune starts or stops being
+            # wanted, so it does not have to ask (`music_chunk`) to find out.
+            wanted = flow.screen in PygameRenderer._INTRO_MUSIC_SCREENS
+            if wanted != self._music_wanted:
+                self._music_wanted = wanted
+                self.frame_sink.music(wanted)
         if self.frame_sink is not None and t0 - self._stats_at >= 0.5:
             self._stats_at = t0
             self.frame_sink.stats(_stats_line())
