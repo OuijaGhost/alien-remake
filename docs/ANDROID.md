@@ -176,6 +176,13 @@ selection screen, and during the first launch its draw waited 24 ms of 35
 for the interpreter lock. After the change the game loop is 39-43% of a core
 on a still screen, the music thread 8-9%, effects 2-5%, drawing 2%.
 
+This phone lowers its clock when the load is light (0.45 GHz on average in
+play), so CPU share understates a saving made after that point. Counted as
+instructions executed a second (`simpleperf stat --app`), caching whole
+rendered lines of text and the CONTROL list's fixed rows took play from
+210 million to 106 million, the selection screen from 98 to 83 million, and
+play with the CRT `full` from 1,033 to 941 million.
+
 Not checked on the phone:
 
 - the power key (screen off and on). It takes the same path as going home

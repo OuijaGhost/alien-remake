@@ -536,6 +536,7 @@ class PygameRenderer(
         self._heartbeat_composure: int | None = None
         self._heartbeat_rate: int | None = None
         self._glyph_cache: dict[object, pygame.Surface] = {}
+        self._line_cache: dict[object, pygame.Surface] = {}
         # Debug-overlay counters (Ctrl+3). Three perf_counter() calls a frame,
         # left live rather than branched around: measured well under a
         # microsecond, and history that only starts when you enable the overlay
@@ -1198,9 +1199,18 @@ class PygameRenderer(
         c64_font: bool = True,
     ) -> pygame.Surface:
         """Cached front for :meth:`_render_glyph` — see `_GLYPH_CACHE_MAX`."""
-        if len(text) > self._GLYPH_CACHE_MAX_LEN:
-            return self._render_glyph(text, fg, bg, big=big, c64_font=c64_font)
         key = (text, fg, bg, big, c64_font)
+        if len(text) > self._GLYPH_CACHE_MAX_LEN:
+            # Whole lines (panel rows, the status line, the loader screens'
+            # text) are the same from frame to frame too. Kept apart from the
+            # per-character cache so a run of changing lines cannot empty it.
+            line = self._line_cache.get(key)
+            if line is None:
+                line = self._render_glyph(text, fg, bg, big=big, c64_font=c64_font)
+                if len(self._line_cache) >= self._LINE_CACHE_MAX:
+                    self._line_cache.clear()
+                self._line_cache[key] = line
+            return line
         hit = self._glyph_cache.get(key)
         if hit is None:
             hit = self._render_glyph(text, fg, bg, big=big, c64_font=c64_font)
@@ -1221,6 +1231,10 @@ class PygameRenderer(
     #: per-character ones the hot loop asks for.
     _GLYPH_CACHE_MAX = 512
     _GLYPH_CACHE_MAX_LEN = 4
+    #: Rendered whole lines. A phone profile (Pixel 7) showed 18 lines a play
+    #: frame rasterised afresh, about a quarter of the frame; nothing that
+    #: receives one alters it (they are only blitted).
+    _LINE_CACHE_MAX = 256
 
     def _render_glyph(
         self,
