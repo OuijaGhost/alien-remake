@@ -74,3 +74,53 @@ def test_noise_is_the_plain_formula(size: tuple[int, int], amount: int) -> None:
         assert noise.shape == (size[0], size[1], 1)
         want = np.clip(frame.astype(np.int16) + noise, 0, 255).astype(np.uint8)
         assert np.array_equal(proc.process(frame), want), n
+
+
+@pytest.mark.parametrize("name", ["subtle", "full"])
+def test_remembering_the_picture_only_half_changes_nothing(name: str) -> None:
+    """`_tube` keeps what chroma bleed, bloom and the scanlines made of the
+    last picture and reuses it for an equal one. A processor with that memory
+    and one without must agree on every frame of a sequence that repeats
+    pictures, changes them, and fires the glitch and the burst."""
+    from alien_remake.render.crt import preset
+
+    size = (384, 264)
+    pictures = _frames(size)
+    sequence = (
+        [pictures[4]] * 5 + [pictures[5]] * 4 + [pictures[4]] * 2
+        + pictures + [pictures[2]] * 6
+    )
+    for extra in ({}, {"bloom": True, "interlace": True}):
+        settings = preset(name).replace(**extra)
+        remembering = CrtProcessor(size, settings)
+        plain = CrtProcessor(size, settings)
+        plain._static_cache = False
+        for n, picture in enumerate(sequence):
+            for proc in (remembering, plain):
+                proc.advance(1 / 120)
+                if n in (3, 12):
+                    proc.glitch()
+                if n == 7:
+                    proc.burst()
+            before = picture.copy()
+            got = remembering.process(picture)
+            assert np.array_equal(picture, before), "the input was modified"
+            assert np.array_equal(got, plain.process(picture)), (extra, n)
+        assert remembering._static_in is not None and plain._static_in is None
+
+
+def test_the_remembered_half_is_not_what_is_handed_back() -> None:
+    """The second half dims rows in place; it must work on a copy, or the
+    next equal picture would start from an already-dimmed one."""
+    from alien_remake.render.crt import preset
+
+    size = (64, 48)
+    picture = _frames(size)[5]
+    proc = CrtProcessor(size, preset("full").replace(interlace=True))
+    proc.process(picture)
+    kept = proc._static_out.copy()            # type: ignore[union-attr]
+    for _ in range(5):
+        proc.advance(1 / 120)
+        out = proc.process(picture)
+        out[...] = 0                          # a caller scribbling on its result
+        assert np.array_equal(proc._static_out, kept)
