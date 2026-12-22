@@ -70,6 +70,22 @@ def test_fill_clips_like_pygame(rect: object) -> None:
     _same(real, lite)
 
 
+@pytest.mark.parametrize("size,rect", [
+    ((481, 216), None),                    # the phone's whole window
+    ((700, 9), (3, 2, 690, 5)),            # wider than the cached colour row
+    ((1300, 4), None),
+])
+def test_wide_fills_like_pygame(size: tuple[int, int], rect: object) -> None:
+    """Fills copy from a cached row of the colour (a 75x faster path); every
+    width, including ones past the cached row's length, must still be the
+    colour pygame fills."""
+    real, lite = _pair(*size)
+    for colour in ((9, 8, 7), (255, 0, 128), (9, 8, 7)):
+        real.fill(colour, rect)
+        lite.fill(colour, rect)
+        _same(real, lite)
+
+
 @pytest.mark.parametrize("dest,area", [
     ((0, 0), None), ((5, 3), None), ((-4, -2), None), ((15, 8), None),
     ((2, 2), (1, 1, 4, 3)), ((-1, 0), (-2, -2, 6, 6)), ((3, 3), (5, 5, 20, 20)),
@@ -116,7 +132,8 @@ def test_blend_flags_like_pygame(flag: str) -> None:
 
 
 @pytest.mark.parametrize("size", [(320, 200), (640, 400), (960, 600),
-                                  (321, 7), (100, 2), (1000, 333), (7, 450)])
+                                  (321, 7), (100, 2), (1000, 333), (7, 450),
+                                  (32, 20)])   # its own size: the copy path
 def test_scale_samples_like_pygame(size: tuple[int, int]) -> None:
     real_src, lite_src = _pair(32, 20)
     _paint_pattern(real_src, lite_src)

@@ -173,19 +173,25 @@ def _as_rect(r: Any) -> Rect:
 
 
 _COLOURS: dict[Any, tuple[int, int, int, int]] = {}
-#: The same colours as uint8 arrays: broadcasting a ready array into a slice
-#: is several times faster than numpy converting a tuple on every fill.
+#: The same colours as a ready **row** of pixels, [_FILL_WIDTH, 3] uint8.
+#: Assigning one colour triple to a region makes numpy run its inner loop
+#: over the three channels of each pixel; assigning a row of that colour
+#: copies whole rows. Measured for the 481x216 window: 330 us against 4 us,
+#: and fills were a fifth of a play frame.
 _FILL: dict[tuple[int, int, int], npt.NDArray[Any]] = {}
+_FILL_WIDTH = 512
 
 
-def _fill_value(r: int, g: int, b: int) -> npt.NDArray[Any]:
+def _fill_value(r: int, g: int, b: int, width: int = 1) -> npt.NDArray[Any]:
+    """``width`` pixels of the colour, as [width, 3] uint8."""
     key = (r, g, b)
     hit = _FILL.get(key)
-    if hit is None:
-        hit = np.array(key, dtype=np.uint8)
-        if len(_FILL) < 4096:
+    if hit is None or len(hit) < width:
+        hit = np.empty((max(width, _FILL_WIDTH), 3), dtype=np.uint8)
+        hit[:] = key
+        if len(_FILL) < 4096 or key in _FILL:
             _FILL[key] = hit
-    return hit
+    return hit[:width]
 
 
 def _rgb(colour: Any) -> tuple[int, int, int, int]:
@@ -354,7 +360,7 @@ class Surface:
         elif special_flags == BLEND_RGB_MULT:
             region[...] = (region.astype(np.uint16) * (r, g, b) + 255) >> 8
         else:
-            region[...] = _fill_value(r, g, b)
+            region[...] = _fill_value(r, g, b, x1 - x0)
             if self.alpha is not None:
                 self.alpha[y0:y1, x0:x1] = a
         return _rect(x0, y0, x1 - x0, y1 - y0)
@@ -470,12 +476,21 @@ def _scale(surface: Surface, size: Sequence[int],
     out = dest_surface if dest_surface is not None else Surface((w, h))
     if w == 0 or h == 0:
         return out
-    ys = _scale_index(surface.get_height(), h)
-    xs = _scale_index(surface.get_width(), w)
-    out.rgb[...] = surface.rgb[ys][:, xs]
-    out._ver += 1
-    if surface.alpha is not None:
-        out.alpha = surface.alpha[ys][:, xs].copy()
+    if (w, h) == surface.get_size():
+        # The same size: every pixel samples itself (`_scale_index` is the
+        # identity), so it is a plain copy. The CRT path scales the lit
+        # canvas to its own size on every frame when the window is at 1x.
+        out.rgb[...] = surface.rgb
+        out._ver += 1
+        if surface.alpha is not None:
+            out.alpha = surface.alpha.copy()
+    else:
+        ys = _scale_index(surface.get_height(), h)
+        xs = _scale_index(surface.get_width(), w)
+        out.rgb[...] = surface.rgb[ys][:, xs]
+        out._ver += 1
+        if surface.alpha is not None:
+            out.alpha = surface.alpha[ys][:, xs].copy()
     out._colorkey = surface._colorkey
     return out
 
