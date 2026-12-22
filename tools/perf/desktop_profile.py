@@ -58,6 +58,7 @@ def measure(screen: str, profile: str, crt: str, seconds: float,
     proc = psutil.Process()
     try:
         run_app(flow, renderer, frame_hz=30.0, max_frames=30)      # warm up
+        rss_start = proc.memory_info().rss / 1e6
         presents[0] = 0
         cpu0, wall0 = time.process_time(), time.perf_counter()
         frames = run_app(flow, renderer, frame_hz=30.0,
@@ -68,7 +69,8 @@ def measure(screen: str, profile: str, crt: str, seconds: float,
         pygame.display.flip = real_flip  # type: ignore[assignment]
         renderer.close()
     return {"cpu": cpu / wall, "fps": frames / wall,
-            "presents": presents[0] / wall, "rss": rss, "wall": wall}
+            "presents": presents[0] / wall, "rss": rss, "wall": wall,
+            "grew": rss - rss_start}
 
 
 def main() -> int:
@@ -82,7 +84,7 @@ def main() -> int:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     print(f"{'screen':6s} {'preset':9s} {'crt':7s} {'cpu/s':>7s} {'frames/s':>9s} "
-          f"{'presents/s':>11s} {'rss MB':>7s}")
+          f"{'presents/s':>11s} {'rss MB':>7s} {'grew MB':>8s}")
     for screen in ("play", "title"):
         for profile in ("original", "updated"):
             for crt in ("off", "subtle", "full"):
@@ -91,7 +93,8 @@ def main() -> int:
                     continue
                 m = measure(screen, profile, crt, args.seconds, args.scale)
                 print(f"{screen:6s} {profile:9s} {crt:7s} {m['cpu'] * 100:6.1f}% "
-                      f"{m['fps']:9.1f} {m['presents']:11.1f} {m['rss']:7.0f}",
+                      f"{m['fps']:9.1f} {m['presents']:11.1f} {m['rss']:7.0f} "
+                      f"{m['grew']:8.1f}",
                       flush=True)
     return 0
 
