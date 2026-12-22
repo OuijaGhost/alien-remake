@@ -45,6 +45,7 @@ from alien_remake.core.flow import (  # noqa: E402
     GameFlow, InputEvent, Screen,
 )
 from alien_remake.render.pygame_app import PygameRenderer  # noqa: E402
+from alien_remake.render.crt import preset as crt_preset  # noqa: E402
 from alien_remake.render.tiles import load as load_tiles  # noqa: E402
 from alien_remake.render.touch import TouchInput  # noqa: E402
 from alien_remake.render.trace import Recorder  # noqa: E402
@@ -70,6 +71,8 @@ class AndroidBackend:
         self._quit = False
         self.screen_name = ""
         self.strip = ""
+        #: The frame's width and height, and where the 320x200 field is in it.
+        self.shape = (384, 264, 32, 32)
         self.cursor_moves = 0
         #: Set for a recorded session (`_traced_flow`).
         self.recorder: Recorder | None = None
@@ -171,7 +174,13 @@ class AndroidBackend:
         t0 = time.perf_counter()
         r = self._renderer
         r.draw(flow)
-        data = r._surface.rgb.tobytes()  # 320x200 RGB, row-major
+        # The renderer's window: the whole screen at C64 resolution once the
+        # phone has said how big it is - border, field, and the CRT chain when
+        # the options screen has it on - presented by the desktop's own code.
+        window = r._window
+        data = window.rgb.tobytes()      # RGB, row-major
+        field = r.field_rect()
+        shape = (window.get_width(), window.get_height(), field.x, field.y)
         border = _argb(r._last_border)
         if self.recorder is not None:
             self.recorder.drawn(flow, r)
@@ -190,6 +199,7 @@ class AndroidBackend:
             self._latest = data
             self._seq += 1
             self.border = border
+            self.shape = shape
             self.strip = strip
             self.screen_name = flow.screen.name
             self._draw_ms.append((t1 - t0) * 1000.0)
@@ -208,13 +218,15 @@ class AndroidBackend:
         self._quit = True
 
     # --- for the host ------------------------------------------------------
-    def take(self, last_seq: int) -> "tuple[int, bytes | None, int, str]":
-        """The newest frame if newer than ``last_seq``, with its border colour
-        and the key strip for the screen it shows."""
+    def take(self, last_seq: int) -> "tuple[Any, ...]":
+        """The newest frame if newer than ``last_seq``, with its border
+        colour, the key strip for the screen it shows, and its shape: width,
+        height, and the field's x and y inside it."""
         with self._lock:
             if self._seq == last_seq:
-                return self._seq, None, self.border, self.strip
-            return self._seq, self._latest, self.border, self.strip
+                return (self._seq, None, self.border, self.strip, *self.shape)
+            return (self._seq, self._latest, self.border, self.strip,
+                    *self.shape)
 
     def loop_fps(self) -> float:
         with self._lock:
@@ -274,13 +286,38 @@ def _launch_options() -> "tuple[dict[str, str], bool]":
     return current_options_of(args), settings.is_first_run(args, defaults)
 
 
-def _new_flow(renderer: PygameRenderer) -> GameFlow:
+def _new_flow(renderer: PygameRenderer, work: Path) -> GameFlow:
     """A `GameFlow` wired as the desktop's `__main__.main` wires it
     (`alien_remake.session.build_flow`): started from the saved settings, and
-    a saved options change written back to the settings file."""
+    a saved options change written back to the settings file.
+
+    **The CRT look starts off on the phone, once** (box B1, the owner's
+    decision). Measured on the Pixel its chain fits the frame on a typical
+    frame and misses it on the slow ones, so a preset that turns it on
+    (UPDATED's `subtle`) is not allowed to do so unasked: the first values
+    this install saves, and any it already had, get ``crt = off``, and a
+    marker file records that it was done. After that the options screen's CRT
+    row is obeyed like any other.
+    """
+    marker = work / "data" / "crt-default-applied"
     current, first_run = _launch_options()
-    return build_flow(renderer, current, first_run=first_run,
-                      save=settings.save)
+    if not first_run and not marker.exists():
+        current = {**current, "crt": "off"}
+        settings.save(current)
+        marker.write_text("crt set off once; the options screen decides from here\n")
+
+    made: "list[GameFlow]" = []
+
+    def save(values: "dict[str, str]") -> None:
+        if not marker.exists():
+            values["crt"] = "off"
+            made[0].options.values["crt"] = "off"    # what the screen shows
+            renderer.set_crt(crt_preset("off"))
+            marker.write_text("crt set off once; the options screen decides from here\n")
+        settings.save(values)
+
+    made.append(build_flow(renderer, current, first_run=first_run, save=save))
+    return made[0]
 
 
 def _traced_flow(renderer: PygameRenderer, work: Path, seed: int,
@@ -402,7 +439,7 @@ def start(work_dir: str, nib_path: str, trace_seed: int = -1,
         _flow, _backend.recorder = _traced_flow(
             renderer, work, trace_seed, trace_profile or "updated")
     else:
-        _flow = _new_flow(renderer)
+        _flow = _new_flow(renderer, work)
         # A game that was running when the app last left the foreground comes
         # back as it was (`alien_remake.resume`).
         _backend.resume_path = work / "data" / "resume.bin"
@@ -488,15 +525,18 @@ def state_digest() -> str:
             f"{panel_state(_backend._renderer)}")
 
 
-def take_frame(last_seq: int) -> "tuple[int, bytes | None, int, str]":
+def take_frame(last_seq: int) -> "tuple[Any, ...]":
     assert _backend is not None
     return _backend.take(last_seq)
 
 
-def set_touch_geometry(scale: int, density: float) -> int:
-    """The picture's integer scale and the screen's px per dp; sizes the
-    hit slop for a fingertip (`render.touch.touch_slop`)."""
-    return _touch.set_geometry(scale, density) if _touch is not None else 0
+def set_touch_geometry(scale: int, density: float, width: int, height: int) -> int:
+    """The picture's integer scale, the screen's px per dp and its size:
+    sizes the hit slop for a fingertip and makes the renderer's window the
+    whole screen at C64 resolution (`render.touch.TouchInput.set_geometry`)."""
+    if _touch is None:
+        return 0
+    return _touch.set_geometry(scale, density, (width, height))
 
 
 def touch_tap(fx: float, fy: float) -> None:
@@ -556,6 +596,16 @@ def profile(name: str) -> str:
     _flow.options.apply_profile(name)
     _flow._commit_options()
     return options_module.profile_of(_flow.options.values)
+
+
+def option(key: str, value: str) -> str:
+    """Test hook: set one row of the options screen and commit it, as leaving
+    that screen with the row changed does."""
+    if _flow is None or key not in _flow.options.values:
+        return "unknown option"
+    _flow.options.values[key] = value
+    _flow._commit_options()
+    return f"{key} = {_flow.options.values[key]}"
 
 
 def screen() -> str:

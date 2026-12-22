@@ -28,6 +28,15 @@ def _front_end(values: dict[str, str]) -> FrontEnd:
     return FrontEnd.CLASSIC if values.get("front_end") == "classic" else FrontEnd.QUICK
 
 
+def _present(renderer: PygameRenderer, values: dict[str, str]) -> None:
+    """The options that are presentation, not rules: the CRT look and the two
+    audio rows, applied as the desktop's `main` applies them."""
+    from alien_remake.render.crt import preset
+    renderer.set_crt(preset(values.get("crt", "off")))
+    renderer.set_audio(values.get("sound", "game"),
+                       values.get("game_audio", "original"))
+
+
 def build_flow(
     renderer: PygameRenderer,
     current: dict[str, str],
@@ -47,6 +56,7 @@ def build_flow(
                     current_options=current)
     renderer.set_front_end(front)
     renderer.set_pointer_enabled(options_module.pointer_allowed(current))
+    _present(renderer, current)
     live = _LiveRules(
         alien_start=AlienStart.ORIGINAL, jones=JonesCatch.PATIENT,
         death=DeathVariant.ORIGINAL, android=AndroidVariant.ORIGINAL,
@@ -67,6 +77,7 @@ def build_flow(
         flow.set_front_end(chosen)
         renderer.set_front_end(chosen)
         renderer.set_pointer_enabled(options_module.pointer_allowed(values))
+        _present(renderer, values)
         if save is not None:
             save(values)
 

@@ -104,6 +104,9 @@ class Recorder:
             # The pointer's reach this pass (the phone sets it once it knows
             # its screen, which can be after the first pass).
             "slop": renderer.POINTER_SLOP,
+            # The window the positions above are in: the phone resizes it to
+            # its whole screen once it knows its size.
+            "win": list(renderer._window.get_size()),
         }
 
     def drawn(self, flow: GameFlow, renderer: PygameRenderer) -> None:
@@ -176,6 +179,12 @@ class _ReplayBackend:
     def poll_input(self, screen: Screen) -> list[InputEvent]:
         import pygame
         rec = self._passes[self._i]
+        win = rec.get("win")
+        if win is not None and tuple(win) != self._renderer._window.get_size():
+            # First, as SDL would deliver it: the clicks below are positions
+            # in the resized window.
+            pygame.event.post(pygame.event.Event(
+                pygame.VIDEORESIZE, w=win[0], h=win[1], size=tuple(win)))
         for ev in rec["ev"]:
             if ev[0] == "click":
                 pygame.event.post(pygame.event.Event(

@@ -20,8 +20,10 @@ import kotlin.math.hypot
  * Shows the newest 320x200 frame from Python, scaled to fit, with the touch
  * controls in the margins beside it (never over the picture).
  *
- * Python hands over the desktop renderer's own field as RGB, three bytes a
- * pixel, so colours are the desktop's exactly; this view only packs them.
+ * Python hands over the desktop renderer's own window as RGB, three bytes a
+ * pixel: the whole screen at C64 resolution (border, field, and the CRT look
+ * when the options screen has it on), so what is shown is the desktop's
+ * picture exactly; this view only packs it and scales it by a whole number.
  * The draw thread polls for a new frame every display refresh and counts how
  * many new frames it actually puts on screen per second ("shown").
  *
@@ -41,8 +43,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
     @Volatile private var running = false
     private var thread: Thread? = null
 
-    private val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-    private val argb = IntArray(WIDTH * HEIGHT)
+    // The newest frame, and where the 320x200 field sits inside it.
+    private var bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+    private var argb = IntArray(WIDTH * HEIGHT)
+    private var frameW = WIDTH
+    private var frameH = HEIGHT
+    private var fieldX = 0
+    private var fieldY = 0
     private val pixelPaint = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
     private val hudPaint = Paint().apply {
         color = Color.WHITE; textSize = 34f; isAntiAlias = true
@@ -144,6 +151,16 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 if (data != null && seq != lastSeq) {
                     val t0 = System.nanoTime()
                     val bytes = data.toJava(ByteArray::class.java)
+                    val w = result[4].toInt()
+                    val h = result[5].toInt()
+                    if (w != frameW || h != frameH) {
+                        frameW = w
+                        frameH = h
+                        argb = IntArray(w * h)
+                        bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    }
+                    fieldX = result[6].toInt()
+                    fieldY = result[7].toInt()
                     var j = 0
                     for (i in argb.indices) {
                         argb[i] = (0xFF shl 24) or
@@ -152,7 +169,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                             (bytes[j + 2].toInt() and 0xFF)
                         j += 3
                     }
-                    bitmap.setPixels(argb, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+                    bitmap.setPixels(argb, 0, frameW, 0, 0, frameW, frameH)
                     border = result[2].toInt()
                     convertMs = convertMs * 0.9 + (System.nanoTime() - t0) / 1e6 * 0.1
                     lastSeq = seq
@@ -177,14 +194,22 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
                 val lay = layout!!
                 if (module != null && !geometrySent) {
                     // Python may attach after the first layout.
-                    module.callAttr("set_touch_geometry", lay.scale, resources.displayMetrics.density)
+                    module.callAttr(
+                        "set_touch_geometry", lay.scale, resources.displayMetrics.density,
+                        layoutW, layoutH,
+                    )
                     geometrySent = true
                 }
                 canvas.drawColor(border)
-                val w = WIDTH * lay.scale
-                val h = HEIGHT * lay.scale
                 if (module != null) {
-                    canvas.drawBitmap(bitmap, null, Rect(lay.left, lay.top, lay.left + w, lay.top + h), pixelPaint)
+                    // Placed so the field lands on the picture's place; the
+                    // rest of the frame is the border around it.
+                    val l = lay.left - fieldX * lay.scale
+                    val t = lay.top - fieldY * lay.scale
+                    canvas.drawBitmap(
+                        bitmap, null,
+                        Rect(l, t, l + frameW * lay.scale, t + frameH * lay.scale), pixelPaint,
+                    )
                     drawControls(canvas, lay, border, module)
                 }
                 if (!showHud && hud.startsWith("Traceback")) {

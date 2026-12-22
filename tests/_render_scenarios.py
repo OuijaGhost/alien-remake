@@ -173,6 +173,26 @@ def _border(renderer: Any) -> tuple[int, int, int]:
     return tuple(int(v) for v in renderer._last_border)  # type: ignore[return-value]
 
 
+#: The phone's whole screen at C64 resolution (a Pixel at 2404x1080 with the
+#: field at 5x): the window the phone gives the renderer, border included.
+PHONE_WINDOW = (481, 216)
+
+
+def window_scenarios() -> list[tuple[str, Callable[[], Any], list[int], str]]:
+    """(name, flow factory, frames to keep, CRT preset): the *window* as the
+    renderer presents it at the phone's size - border, field, and the CRT
+    chain when it is on."""
+    from alien_remake.core.flow import Screen
+    return [
+        ("win_play_off", lambda: _playing("FULL"), [1, 12], "off"),
+        ("win_play_subtle", lambda: _playing("FULL"), [1, 2, 12, 40], "subtle"),
+        ("win_play_full", lambda: _playing("FULL"), [1, 12], "full"),
+        ("win_selection_subtle", lambda: _flow(Screen.GAME_SELECTION), [1, 9], "subtle"),
+        ("win_title_full", lambda: _flow(Screen.TITLE), [1, 60], "full"),
+        ("win_ended_subtle", lambda: _ended(destroyed=True), [1, 20], "subtle"),
+    ]
+
+
 def capture(only: list[str] | None = None) -> Iterator[Frame]:
     """Yield (name, rgb[h, w, 3] uint8, border) for every kept frame."""
     import numpy as np
@@ -200,6 +220,36 @@ def capture(only: list[str] | None = None) -> Iterator[Frame]:
                     rgb = np.asarray(
                         pygame.surfarray.array3d(r._surface)
                     ).transpose(1, 0, 2).copy()
+                    yield (f"{name}@{frame}:{flow.screen.name}", rgb, _border(r))
+        finally:
+            r.close()
+    from alien_remake.render.crt import preset
+    for name, make, keep, crt_name in window_scenarios():
+        if only and name not in only:
+            continue
+        r = PygameRenderer(scale=1, tiles=tiles, intro_wav=None,
+                           reference_dir=NO_ART)
+        try:
+            # What the renderer's own VIDEORESIZE handler does.
+            r._windowed_size = PHONE_WINDOW
+            r._window = pygame.display.set_mode(PHONE_WINDOW, pygame.RESIZABLE)
+            r.set_crt(preset(crt_name))
+            # The tube runs on the wall clock; here it steps one frame a
+            # draw, so both runs see the same tube.
+            r._advance_tube = (  # type: ignore[method-assign]
+                lambda r=r: r._crt.advance(1 / 30) if r._crt is not None else None
+            )
+            random.seed(1984)
+            flow = make()
+            for frame in range(1, max(keep) + 1):
+                if frame > 1:
+                    _step(flow, r)
+                r.draw(flow)
+                if frame in keep:
+                    rgb = np.asarray(
+                        pygame.surfarray.array3d(r._window)
+                    ).transpose(1, 0, 2).copy()
+                    assert rgb.shape == (PHONE_WINDOW[1], PHONE_WINDOW[0], 3)
                     yield (f"{name}@{frame}:{flow.screen.name}", rgb, _border(r))
         finally:
             r.close()

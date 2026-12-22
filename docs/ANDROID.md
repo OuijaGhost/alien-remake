@@ -73,8 +73,11 @@ Only what the phone forces:
    title music); the cut is the one the desktop's `intro.wav` /
    `intro_loop.wav` use, byte for byte, and is cached. Until it is cached the
    title and selection screens run at about 18-26 fps.
-4. **The CRT look is not drawn** (measured too slow for every frame; see
-   the measurements).
+4. **The CRT look starts off.** It costs about 9 ms of every frame on the
+   phone, so a preset is not allowed to turn it on unasked: the first time
+   the app saves its settings the CRT row is set to `off`. After that the
+   options screen's CRT row is obeyed, and `subtle` and `full` look as they
+   do on the desktop, border included (DEC-050).
 5. The window is always full screen and always landscape.
 
 ## How it stays the desktop's game
@@ -82,7 +85,7 @@ Only what the phone forces:
 | Piece | Where | What it does |
 |---|---|---|
 | Kotlin app | `android/` | Finds the disk, starts Python, shows frames, plays the tune, mixes and plays the effects (`SfxMixer.kt`), passes touches on |
-| Bridge | `android/app/src/main/python/alien_android.py` | An `AppRenderer` for `run_app`: wraps the desktop renderer, hands out its 320x200 field |
+| Bridge | `android/app/src/main/python/alien_android.py` | An `AppRenderer` for `run_app`: wraps the desktop renderer and hands out its window, which the phone sizes to its whole screen at C64 resolution, so the border, the turn indicator and the CRT look are the desktop's own presentation |
 | pygame stand-in | `src/alien_remake/render/pglite.py`, `pglite_mixer.py` | The part of pygame the renderer and the sound code use, in numpy |
 | Touch | `src/alien_remake/render/touch.py` | Turns touches into the clicks, keys and joystick positions a desktop player produces |
 | Session | `src/alien_remake/session.py` | Builds games from the options exactly as the desktop's `main` does |
@@ -94,6 +97,8 @@ Checks that hold it there (all in `tests/`, run by `pytest`):
 - **Pixels:** `test_pglite_parity.py` draws every screen in both presets
   through real pygame and through the stand-in; all 85 frames and their
   borders are identical, and each drawing primitive is checked on its own.
+  So are 14 frames of the whole phone-sized window with the CRT look off,
+  `subtle` and `full`.
 - **Input:** `test_touch_input.py`: a tap is the desktop's click, the stick
   repeats at the desktop's rate, the strip offers exactly the keys each
   screen's handler reads.
@@ -122,7 +127,8 @@ python tools/android/replay_trace.py trace.jsonl
 The trace holds inputs, clock values and state digests only. Debug builds
 also accept `adb shell am broadcast -a com.alienremake.poc.INPUT` with
 `--es event FIRE` (any `InputEvent`), `--es profile updated`,
-`--ez digest true`, `--ez sfxstress true` and `--ez crtbench true`, and show
+`--es option crt=subtle` (any options row), `--ez digest true`,
+`--ez sfxstress true` and `--ez crtbench true`, and show
 a frame-rate read-out.
 Release builds have none of these.
 
@@ -142,7 +148,7 @@ Release builds have none of these.
 | `am kill` in the background, then relaunch | a new process restored the game at the same tick (141) with the same state digest | 2026-12-21 |
 | 20 s in the background | 24 game ticks between two pauses 23.5 s apart, 3.5 s of them in front (185 if the background had counted) | 2026-12-21 |
 | System back key | backed out of a crew's menu; three more presses left the game in front and running | 2026-12-21 |
-| CRT chain, both presets, at the phone's canvas (481x216) | 10 ms a frame median, 17-21 ms at the 90th percentile, on top of 16 ms of drawing | 2026-12-21 |
+| Play with the CRT look off / `subtle` / `full` | draw 15.2 / 24.2 / 24.6 ms median; 30 fps shown in all three, lowest half-second sample 30 / 27 / 29 | 2026-12-21 |
 | Release APK | 34,972,179 bytes (the two-ABI debug build was 63,206,251), no disk-derived file inside; runs on the phone at 30 fps with effects | 2026-12-21 |
 
 Not checked on the phone:
@@ -154,14 +160,19 @@ Not checked on the phone:
 - a clean install from nothing (the first-launch disk picker), and a release
   signed with a release key.
 
-**The CRT look is not drawn on the phone.** Its cost there fits the 33 ms
-frame on a typical frame and misses it on the slow ones (16 ms of drawing
-plus 10 ms median, 17-21 ms at the 90th percentile), so it is off. The CRT
-row of the options screen has no effect on the phone.
-
 ## DEC-049 — the game pauses and saves when the app leaves the foreground (owner, 2026-12-21)
 
 The one behaviour on the phone that is neither input nor on the desktop:
 leaving the app stops the game on the pass it is on, with no game time
 passing, and saves it; a killed app restores the same game on launch
 (`alien_remake.resume`). The owner was asked and chose to keep it.
+
+## DEC-050 — the CRT look is an option on the phone, off to start (owner, 2026-12-21)
+
+Shown the phone's measurements, the owner chose to have the CRT look built as
+an option rather than left out. It is drawn by the desktop's own presentation
+code and starts off: the first settings an install saves get `crt = off`
+(a marker file, `data/crt-default-applied`, records that this was done), and
+from then on the options screen's CRT row decides. With UPDATED chosen and
+the CRT off the options screen reads CUSTOM, because UPDATED's own CRT value
+is `subtle`.

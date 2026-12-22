@@ -142,6 +142,11 @@ class MainActivity : Activity() {
                 if (intent.getBooleanExtra("digest", false)) {
                     Log.i("AlienProof", "digest ${py.callAttr("state_digest")}")
                 }
+                intent.getStringExtra("option")?.let {
+                    // `--es option crt=subtle`
+                    val (key, value) = it.split("=", limit = 2)
+                    Log.i("AlienProof", "option ${py.callAttr("option", key, value)}")
+                }
                 if (intent.hasExtra("sfxstress")) {
                     Log.i("AlienProof", "sfxstress ${py.callAttr("sfx_stress", intent.getBooleanExtra("sfxstress", false))}")
                 }

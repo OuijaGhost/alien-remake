@@ -568,6 +568,12 @@ def key_event(name: str, mod: int = KMOD_NONE) -> _Event:
                   unicode="", scancode=0)
 
 
+def resize_event(width: int, height: int) -> _Event:
+    """A `VIDEORESIZE`, as SDL delivers a window resize."""
+    return _Event(VIDEORESIZE, w=int(width), h=int(height),
+                  size=(int(width), int(height)))
+
+
 def click_event(pos: tuple[int, int], button: int = 1) -> _Event:
     """A `MOUSEBUTTONDOWN` at a window position, as SDL delivers a click."""
     return _Event(MOUSEBUTTONDOWN, pos=(int(pos[0]), int(pos[1])), button=button)

@@ -130,10 +130,23 @@ class TouchInput:
         rgb: Any = getattr(surf, "rgb")   # a pglite Surface: [h, w, 3] uint8
         return w, h, bytes(rgb[:, :, 0].tobytes())
 
-    def set_geometry(self, scale: int, density: float) -> int:
-        """The phone's picture scale and screen density; returns the slop."""
+    def set_geometry(self, scale: int, density: float,
+                     screen: tuple[int, int] | None = None) -> int:
+        """The phone's picture scale, screen density and (if given) screen
+        size in device pixels; returns the slop.
+
+        **The renderer's window becomes the whole screen, at C64 resolution**
+        (the screen divided by the picture's scale). The renderer then
+        presents exactly as on the desktop - the border, the turn indicator
+        it draws there, and the CRT chain when that is on, which runs over
+        the border too (DISC-268) - and the phone only scales the result up.
+        The resize arrives as the desktop's own `VIDEORESIZE`.
+        """
         slop = touch_slop(scale, density, self._desktop_slop)
         self._renderer.POINTER_SLOP = slop
+        if screen is not None:
+            pglite.post(pglite.resize_event(
+                -(-screen[0] // scale), -(-screen[1] // scale)))
         return slop
 
     def tap(self, fx: float, fy: float) -> None:

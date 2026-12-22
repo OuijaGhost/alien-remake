@@ -47,6 +47,8 @@ class Session:
                                        intro_wav=None, reference_dir=NO_ART)
         self.touch = TouchInput(self.renderer)
         self.touch.set_geometry(5, 2.625)             # the Pixel's, at 1080p
+        # ... and its whole screen as the renderer's window, as on the phone.
+        pglite.post(pglite.resize_event(481, 216))
         values = GameFlow().options.values
         model = GameFlow().options
         model.apply_profile(profile)
