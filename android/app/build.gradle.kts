@@ -45,6 +45,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Its own package, so a debug build (the read-out, the test
+            // hooks) installs beside the signed release and leaves that
+            // one's disk, settings and saved game alone.
+            applicationIdSuffix = ".debug"
+        }
         release {
             // R8 shrinks the Kotlin half; Chaquopy ships its own keep rules.
             isMinifyEnabled = true

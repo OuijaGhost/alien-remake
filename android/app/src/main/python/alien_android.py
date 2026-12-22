@@ -92,6 +92,8 @@ class AndroidBackend:
         self.stress_fired = 0
         self.border = _argb((0, 0, 0))
         self._draw_ms: deque[float] = deque(maxlen=60)
+        self._draw_wall: deque[float] = deque(maxlen=60)
+        self._draw_cpu: deque[float] = deque(maxlen=60)
         self._frame_at: deque[float] = deque(maxlen=61)
 
     # --- input, from the UI thread ---------------------------------------
@@ -172,8 +174,15 @@ class AndroidBackend:
 
     def draw(self, flow: GameFlow) -> None:
         t0 = time.perf_counter()
+        c0 = time.thread_time()
         r = self._renderer
         r.draw(flow)
+        # How long the renderer's draw took on the clock against how much of
+        # that this thread was actually running. The rest it spent waiting,
+        # which in a draw (no sleeps, no I/O) means waiting for the
+        # interpreter lock another thread's Python call was holding.
+        self._draw_wall.append((time.perf_counter() - t0) * 1000.0)
+        self._draw_cpu.append((time.thread_time() - c0) * 1000.0)
         # The renderer's window: the whole screen at C64 resolution once the
         # phone has said how big it is - border, field, and the CRT chain when
         # the options screen has it on - presented by the desktop's own code.
@@ -234,6 +243,15 @@ class AndroidBackend:
         if len(times) < 2:
             return 0.0
         return (len(times) - 1) / (times[-1] - times[0])
+
+    def draw_split(self) -> "tuple[float, float]":
+        """Mean ms of the renderer's draw: on this thread's CPU, and waiting."""
+        with self._lock:
+            wall, cpu = list(self._draw_wall), list(self._draw_cpu)
+        if not wall:
+            return 0.0, 0.0
+        w, c = sum(wall) / len(wall), sum(cpu) / len(cpu)
+        return c, max(0.0, w - c)
 
     def draw_ms(self) -> float:
         with self._lock:
@@ -525,7 +543,29 @@ def state_digest() -> str:
             f"{panel_state(_backend._renderer)}")
 
 
+#: Calls into Python from the host's threads, by name, for the read-out: each
+#: one takes the interpreter lock from the game loop.
+_calls: "dict[str, int]" = {"frame": 0, "stats": 0, "music": 0, "touch": 0}
+_calls_at = time.perf_counter()
+_calls_rate = ""
+
+
+def _call_rates() -> str:
+    """Calls a second since the last read-out, e.g. ``frame 118 music 10``."""
+    global _calls_at, _calls_rate
+    now = time.perf_counter()
+    span = now - _calls_at
+    if span >= 1.0:
+        _calls_rate = " ".join(
+            f"{name} {count / span:.0f}" for name, count in _calls.items())
+        for name in _calls:
+            _calls[name] = 0
+        _calls_at = now
+    return _calls_rate
+
+
 def take_frame(last_seq: int) -> "tuple[Any, ...]":
+    _calls["frame"] += 1
     assert _backend is not None
     return _backend.take(last_seq)
 
@@ -541,12 +581,14 @@ def set_touch_geometry(scale: int, density: float, width: int, height: int) -> i
 
 def touch_tap(fx: float, fy: float) -> None:
     """A tap on the picture at field pixel (fx, fy): a left click there."""
+    _calls["touch"] += 1
     if _touch is not None:
         _touch.tap(fx, fy)
 
 
 def touch_stick(dx: int, dy: int) -> None:
     """The on-screen stick: -1/0/+1 each way, (0, 0) when let go."""
+    _calls["touch"] += 1
     if _touch is not None:
         _touch.stick(dx, dy)
 
@@ -626,6 +668,7 @@ def music_chunk(jiffies: int) -> "bytes | None":
     it starts again. After the first launch it is read from the loop cut
     cached on the phone, so nothing is emulated (see `IntroLoop`).
     """
+    _calls["music"] += 1
     global _music_on
     assert _music is not None
     screen = _flow.screen if _flow is not None else None
@@ -665,6 +708,7 @@ def music_rate() -> int:
 
 
 def stats() -> str:
+    _calls["stats"] += 1
     if _error:
         return _error
     if _backend is None:
@@ -681,7 +725,9 @@ def stats() -> str:
              if menu is not None and _backend.screen_name == "PLAYING" else "")
     return (
         f"{_backend.screen_name}{panel}  loop {_backend.loop_fps():.1f} fps  "
-        f"draw {_backend.draw_ms():.2f} ms  {music}"
+        f"draw {_backend.draw_ms():.2f} ms"
+        f" (cpu {_backend.draw_split()[0]:.2f} wait {_backend.draw_split()[1]:.2f})"
+        f"  calls/s {_call_rates()}  {music}"
         f"  underruns {_underruns}"
         f"  saves {_backend.saves}"
         + (f"  stress {_backend.stress_fired}" if _backend.sfx_stress else "")
