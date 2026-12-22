@@ -474,23 +474,43 @@ class CrtProcessor:
             # Weights are Rec.601 x256 (77/150/29 sum to 256, so the shift is
             # exact and no rounding drift accumulates across the blur taps).
             k = max(1, s.chroma_bleed_width)
-            i = a.astype(np.int16)
-            # **The weighted sum is computed in int32 and only then narrowed.**
-            # In int16 it overflows on anything bright: white is
+            # **The weighted sum needs sixteen unsigned bits, no more.** In
+            # int16 it overflows on anything bright: white is
             # 77*255 + 150*255 + 29*255 = 65025 against a 32767 ceiling, so
             # highlights wrapped negative and came out dark — a white column
-            # measured 189 where it should read 765. The blur itself stays in
-            # int16, where the widest value is four taps of +-255.
+            # measured 189 where it should read 765. 65025 fits uint16, so
+            # one widening of the frame serves the sum and the blur. The blur
+            # itself is int16, where the widest value is four taps of +-255.
+            #
+            # **Luma is taken from and put back on one channel at a time.**
+            # Subtracting a (w, h, 1) array from a (w, h, 3) one makes numpy
+            # run its inner loop over the three channels of each pixel; a
+            # channel at a time, the loop runs down a whole column. Same
+            # numbers, measured 3.4 ms -> 1.0 ms for this stage at 481x216,
+            # which was the most expensive in the chain.
+            wide = a.astype(np.uint16)
             luma = (
-                (77 * a[:, :, 0].astype(np.int32)
-                 + 150 * a[:, :, 1].astype(np.int32)
-                 + 29 * a[:, :, 2].astype(np.int32)) >> 8
-            ).astype(np.int16)[:, :, None]
-            chroma = i - luma
+                (wide[:, :, 0] * 77 + wide[:, :, 1] * 150 + wide[:, :, 2] * 29)
+                >> 8
+            ).view(np.int16)
+            chroma = wide.view(np.int16)        # 0..255 reads the same signed
+            for channel in range(3):
+                chroma[:, :, channel] -= luma
             acc = chroma.copy()
             for shift in range(1, k + 1):
-                acc += np.roll(chroma, shift, axis=0)
-            a = np.clip(luma + acc // (k + 1), 0, 255).astype(np.uint8)
+                # `acc += np.roll(chroma, shift, axis=0)`, without the copy
+                # of the frame `roll` makes on each tap.
+                by = shift % chroma.shape[0]     # `roll` wraps; so must this
+                if by:
+                    acc[by:] += chroma[:-by]
+                    acc[:by] += chroma[-by:]
+                else:
+                    acc += chroma
+            acc //= (k + 1)
+            for channel in range(3):
+                acc[:, :, channel] += luma
+            np.clip(acc, 0, 255, out=acc)
+            a = acc.astype(np.uint8)
         elif not already_copied:
             a = a.copy()
 
@@ -576,7 +596,14 @@ class CrtProcessor:
                 noise = (self._noise[self._noise_at] * (s.noise_amount + extra)) >> 8
             else:
                 noise = self._scaled_noise(s.noise_amount)
-            a = np.clip(a.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+            # One channel at a time, for the reason given at the chroma bleed:
+            # the noise field is (w, h, 1). Measured 1.0 ms -> 0.4 ms.
+            lit = a.astype(np.int16)
+            grain = noise[:, :, 0]
+            for channel in range(3):
+                lit[:, :, channel] += grain
+            np.clip(lit, 0, 255, out=lit)
+            a = lit.astype(np.uint8)
         return a
 
 
