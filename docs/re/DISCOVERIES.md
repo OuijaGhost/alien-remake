@@ -397,6 +397,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-371](#disc-371-the-title-music-s-voices-hold-full-volume-because-the-gate-on-comes-26-cycles-after-the-gate-off) | 2026-12-11 | the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off |
 | [DISC-372](#disc-372-the-title-tune-repeats-a-6120-jiffy-cycle-exactly-after-a-48-jiffy-lead-in) | 2026-12-11 | the title tune repeats a 6120-jiffy cycle exactly, after a 48-jiffy lead-in |
 | [DISC-373](#disc-373-the-app-loop-runs-the-simulation-at-7-41-ticks-a-second-not-the-7-886-it-is-set-to-found-not-yet-fixed) | 2026-12-21 | the app loop runs the simulation at 7.41 ticks a second, not the 7.886 it is set to (found, not yet fixed) |
+| [DISC-374](#disc-374-dec-051-the-crt-s-phosphor-trail-is-a-length-of-time-the-tube-is-presented-at-the-display-s-own-rate) | 2026-12-21 | DEC-051: the CRT's phosphor trail is a length of time; the tube is presented at the display's own rate |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17681,3 +17682,37 @@ not caught up, as the freeze already avoids). Gate for whoever does it: the
 measured tick rate under `run_app` inside the original's run-to-run spread
 for the main loop (7.87-7.90 Hz), the phone-session replay still identical,
 and the delay_long freeze still not caught up.
+
+## DISC-374 - DEC-051: the CRT's phosphor trail is a length of time; the tube is presented at the display's own rate
+
+**Not the original** (the CRT look is the remake's own addition, DEC-044).
+Owner's decision, 2026-12-21, closing box D2 of the efficiency goal.
+
+**What was wrong.** `CrtProcessor._tube_moving` applied persistence once per
+present with a fixed weight (`motion_blur`, 0.60), whatever time had passed
+since the last present. The desktop loop means to present 120 times a second
+(`TUBE_HZ`, DISC-264) but `time.sleep` cannot wake every 8.3 ms on Windows:
+this PC managed 59.5 presents a second before the efficiency work and 89.3
+after. So the trail lasted 1.3 to 2 times longer in wall time than designed
+and changed with the machine's speed; on a phone presenting 30 a second it
+was four times longer. And on a 60 Hz display a third of those presents were
+never shown.
+
+**What it is now.**
+- `motion_blur` is what is left of the last picture after one tube frame
+  (1/120 s). The filter's weight is `motion_blur ** (seconds since the last
+  picture * TUBE_HZ)`. At exactly one present per tube frame it is the filter
+  as it was, to the bit (`tests/test_crt_layer.py`: 152 of 255 left). After
+  1/30 s, 31-32 of 255 are left whether that was one present or four.
+- `PygameRenderer.idle` divides the frame's leftover by the display's refresh
+  rate when that is below 120 (`pygame.display.get_current_refresh_rate`;
+  unknown or under 30 keeps 120).
+
+**What the owner will see.** On a 120 Hz monitor that the machine keeps up
+with: nothing. Elsewhere the trail is now the designed length, which is
+shorter than it was (it was stretched by missed presents): most on the phone,
+where a moved picture left 60% behind after one frame and now leaves 13%.
+
+**Measured** (`out/efficiency/D2/after.txt`, this PC, 60 Hz display, play):
+59.4 presents a second instead of 89.3, at 29.7-29.8 fps; CRT `full`
+23-27% of a core against 27-30%.

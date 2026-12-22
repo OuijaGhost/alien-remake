@@ -114,6 +114,9 @@ class CrtSettings:
     bloom_amount: float = 0.10
     #: Phosphor persistence. An exponential trail, which is what makes the
     #: transients read as analog motion rather than as a slideshow of frames.
+    #: The value is how much of the last picture is left after one tube
+    #: frame (1/`TUBE_HZ` s): the trail is a length of **time**, the same
+    #: however often the tube is presented (DEC-051).
     motion_blur: float = 0.60         # 0 = none, ~0.9 = long smear
     #: The slowly rolling raster bar — a mains-hum beat between the signal and
     #: the tube. Speed is in field lines per second, so at 22 a bar crosses a
@@ -208,8 +211,9 @@ class CrtProcessor:
         self._noise_amount = -1
         self._bar_key: tuple[int, float] | None = None
         self._bar_cache: list[float] = []
-        #: Last output, for the phosphor trail.
+        #: Last output, for the phosphor trail, and the seconds since it.
         self._prev: Frame | None = None
+        self._since_prev = 0.0
         #: The cathode bloom's shape, built once; see `_degauss`.
         self._glow: Frame | None = None
 
@@ -279,6 +283,7 @@ class CrtProcessor:
         """Move the tube on by ``dt`` real seconds."""
         self._phase += dt * TUBE_HZ
         self._seconds += dt
+        self._since_prev += dt
         self._field ^= 1
         self._noise_at = (self._noise_at + 1) % _NOISE_FRAMES
         if self._glitch_left > 0.0:
@@ -605,7 +610,20 @@ class CrtProcessor:
             # still picture it converges and costs nothing visible; under the
             # transients it is what turns a sequence of displaced frames into
             # something that moves.
-            weight = int(min(0.9, s.motion_blur) * 256)
+            #
+            # **The trail is measured in time (DEC-051, owner, 2026-12-21).**
+            # `motion_blur` is what is left after one tube frame; after
+            # `n` of them it is that to the power `n`. The filter used to be
+            # applied once per present whatever the time between presents, so
+            # the trail lasted 1.3x longer on a machine managing 89 presents a
+            # second than on one managing 120, and four times longer on a
+            # phone presenting 30. Now a present at any rate leaves the trail
+            # the 120 Hz tube was designed with. (No time recorded since the
+            # last picture - a caller that never advances the tube - counts
+            # as one tube frame, as before.)
+            frames = self._since_prev * TUBE_HZ if self._since_prev > 0 else 1.0
+            self._since_prev = 0.0
+            weight = int(min(0.9, s.motion_blur) ** frames * 256)
             previous = self._prev
             if weight and previous is not None and previous.shape == a.shape:
                 a = (

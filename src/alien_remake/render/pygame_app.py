@@ -446,6 +446,7 @@ class PygameRenderer(
         self._crt_deck: int | None = None       # last deck the map was showing
         self._crt_crew_deck: tuple[str, int] | None = None
         self._crt_at = time.perf_counter()
+        self._display_hz: float | None = None
         self._last_border = _BORDER_COLOUR
         #: Reused scaling destination; see `_blit_field`.
         self._scaled: pygame.Surface | None = None
@@ -1018,6 +1019,30 @@ class PygameRenderer(
         self._paint()
         pygame.display.flip()
 
+    def _tube_present_hz(self) -> float:
+        """How often the tube is worth presenting: `TUBE_HZ`, or the display's
+        own refresh rate when that is lower (DEC-051, box D2).
+
+        A present the panel cannot show is the whole CRT chain run for
+        nothing: on a 60 Hz display the loop was making 89 presents a second
+        and 29 of them were never seen. The picture at each present that *is*
+        shown is unchanged, and since the phosphor trail is measured in time
+        (`CrtProcessor._tube_moving`) its length does not depend on this.
+        Asked once: the answer is 0 when the system does not know, and a
+        display's rate does not change under a running window.
+        """
+        hz = self._display_hz
+        if hz is None:
+            hz = 0.0
+            ask = getattr(pygame.display, "get_current_refresh_rate", None)
+            if ask is not None:
+                try:
+                    hz = float(ask())
+                except pygame.error:
+                    hz = 0.0
+            self._display_hz = hz
+        return min(TUBE_HZ, hz) if hz >= 30.0 else TUBE_HZ
+
     def idle(self, seconds: float) -> None:
         """Spend the frame's leftover time on the tube instead of sleeping.
 
@@ -1037,7 +1062,7 @@ class PygameRenderer(
         if not self._crt_running():
             time.sleep(seconds)
             return
-        period = 1.0 / TUBE_HZ
+        period = 1.0 / self._tube_present_hz()
         deadline = time.perf_counter() + seconds
         while True:
             left = deadline - time.perf_counter()

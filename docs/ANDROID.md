@@ -208,3 +208,11 @@ code and starts off: the first settings an install saves get `crt = off`
 from then on the options screen's CRT row decides. With UPDATED chosen and
 the CRT off the options screen reads CUSTOM, because UPDATED's own CRT value
 is `subtle`.
+
+## DEC-051 — the CRT's trail is a length of time (owner, 2026-12-21)
+
+The phosphor trail used to be applied once per present, so it lasted four
+times longer on a phone presenting 30 times a second than the 120 Hz tube it
+was designed on. It is now measured in time (DISC-374): the phone's CRT look
+has the desktop's trail. This applies to the desktop as well, which also
+stops making presents its display cannot show.
