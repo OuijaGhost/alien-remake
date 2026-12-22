@@ -163,6 +163,14 @@ class MainActivity : Activity() {
                         Log.i("AlienProof", "crtbench ${py.callAttr("crt_bench", view.width, view.height, scale)}")
                     }.start()
                 }
+                if (intent.getBooleanExtra("drawprof", false)) {
+                    // Where the draw's time goes on this device (a few seconds).
+                    Thread {
+                        py.callAttr("draw_profile").toString().lines().forEach {
+                            Log.i("AlienProf", it)
+                        }
+                    }.start()
+                }
                 val name = intent.getStringExtra("event") ?: return
                 val ok = py.callAttr("send", name).toBoolean()
                 Log.i("AlienProof", "input $name ${if (ok) "sent" else "UNKNOWN"} on ${py.callAttr("screen")}")
