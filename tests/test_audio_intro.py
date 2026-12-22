@@ -71,3 +71,36 @@ def test_write_wav_round_trips_via_stdlib(tmp_path: Path) -> None:
         assert wav.getsampwidth() == 2
         assert wav.getframerate() == 8000
         assert wav.getnframes() == 4000
+
+
+def test_intro_loop_plays_what_the_desktop_files_play(tmp_path: Path) -> None:
+    """The Android stream (`IntroLoop`) is the desktop's two WAVs, exactly.
+
+    Live: emulated until the cut is known, then looped, with no stretch of
+    the first pass taken from the continuous render instead of the loop.
+    Cached: the files it wrote are `write_intro`'s, byte for byte, and a
+    second run reads them back and emulates nothing.
+    """
+    from alien_remake.audio.intro import IntroLoop, _read_pcm16, write_intro
+
+    write_intro(DEFAULT_PRG, tmp_path / "desk" / "intro.wav")
+    intro = _read_pcm16(tmp_path / "desk" / "intro.wav", 44_100)
+    loop = _read_pcm16(tmp_path / "desk" / "intro_loop.wav", 44_100)
+    assert intro and loop
+
+    live = IntroLoop(DEFAULT_PRG, cache_dir=tmp_path / "phone")
+    got = bytearray()
+    while live.emulating:
+        got += live.take(6)
+    got += live.take(6 * 1500)          # past the first repeat
+    assert bytes(got) == (intro + loop * 3)[: len(got)]
+    for name in ("intro.wav", "intro_loop.wav"):
+        assert (tmp_path / "phone" / name).read_bytes() == (
+            tmp_path / "desk" / name
+        ).read_bytes()
+
+    cached = IntroLoop(DEFAULT_PRG, cache_dir=tmp_path / "phone")
+    assert not cached.emulating
+    first = cached.take(60)
+    cached.restart()
+    assert cached.take(60) == first == intro[: len(first)]

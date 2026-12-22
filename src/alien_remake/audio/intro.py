@@ -50,6 +50,7 @@ Run: ``python -m alien_remake.audio.intro [--seconds N] [--out out/intro.wav]``
 from __future__ import annotations
 
 import argparse
+import array
 import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -124,6 +125,96 @@ def load_prg(path: Path) -> tuple[int, bytes]:
     return raw[0] | (raw[1] << 8), raw[2:]
 
 
+class IntroStream:
+    """The original player, run one jiffy at a time, for live playback.
+
+    :func:`render_intro` renders a fixed length up front for the WAV files; a
+    backend that plays the tune *live* (the Android proof of concept) instead
+    needs the same emulation a jiffy at a time, for as long as the title is
+    up. Both go through this class, so they cannot drift apart: the batch
+    render is literally this loop run ``n`` times. Run past one cycle, the
+    player repeats itself exactly (DISC-372), so live playback needs no splice.
+    """
+
+    def __init__(self, prg_path: Path = DEFAULT_PRG, *, sample_rate: int = 44_100) -> None:
+        load_addr, body = load_prg(prg_path)
+        if load_addr != PRG_LOAD_ADDR:
+            raise ValueError(
+                f"expected ALIEN.prg to load at ${PRG_LOAD_ADDR:04X}, "
+                f"got ${load_addr:04X}"
+            )
+        self.sample_rate = sample_rate
+        bus = MemoryBus()
+        bus.load(load_addr, body)
+        self.synth = synth = SidSynth(sample_rate=sample_rate)
+        #: The jiffy being serviced; init-phase writes are logged as frame -1.
+        self.frame = -1
+        #: Every SID write as ``(jiffy_frame, register_offset, value)``.
+        self.writes: list[tuple[int, int, int]] = []
+        # The CPU cycle the envelopes were last brought up to inside this IRQ:
+        # each SID access first runs them for the cycles since (PV-46), so the
+        # player's gate-off, four stores and gate-on (`$9135`-`$9149`, 26
+        # cycles) let the release act as it does on the chip.
+        self._synced = 0
+
+        def sync_envelopes() -> None:
+            synth.advance_envelopes(cpu.cycles - self._synced)
+            self._synced = cpu.cycles
+
+        def on_write(addr: int, value: int) -> None:
+            if SID_BASE <= addr <= SID_LAST:
+                if self.frame >= 0:
+                    sync_envelopes()
+                synth.write(addr - SID_BASE, value)
+                self.writes.append((self.frame, addr - SID_BASE, value))
+
+        def read_env3() -> int:
+            sync_envelopes()
+            return synth.env3
+
+        bus.write_listener = on_write
+        # Every simulated interrupt is a CIA jiffy tick: $D019 reads "no raster
+        # IRQ pending", steering $4D08 down the music/game-tick branch (see
+        # module docs; the raster branch is an audio-silent no-op in the intro
+        # phase).
+        bus.read_hooks[VIC_IRQ_FLAG] = lambda: 0x00
+        # The player modulates the filter with voice 3's envelope each jiffy.
+        bus.read_hooks[SID_ENV3] = read_env3
+        bus.read_hooks[SID_OSC3] = lambda: 0x00  # unused on the intro path
+
+        self._cpu = cpu = Cpu(bus)
+        # The game's own boot-time init, exactly as SYS 16384 runs it.
+        cpu.call(ENTRY_INIT_IRQ, max_instructions=1_000)
+        cpu.call(ENTRY_INIT_MUSIC, max_instructions=10_000)
+        self._samples_per_frame = sample_rate / JIFFY_HZ
+        self._pending = 0.0
+
+    def step(self) -> int:
+        """Service one jiffy and synthesize its audio; return samples added."""
+        self.frame += 1
+        cpu = self._cpu
+        self._synced = cpu.cycles
+        cpu.pc = IRQ_HANDLER
+        cpu.run(stop=lambda pc: pc >= KERNAL_BASE, max_instructions=200_000)
+        self._pending += self._samples_per_frame
+        whole = int(self._pending)
+        self._pending -= whole
+        self.synth.render(whole)
+        return whole
+
+    def take_pcm16(self) -> bytes:
+        """Hand over (and forget) the samples rendered so far, as 16-bit PCM.
+
+        Live playback calls this after each batch of :meth:`step` so memory
+        stays flat however long the title is up; the write log is the one
+        thing that still grows, and is cleared here too.
+        """
+        pcm16 = self.synth.pcm16()
+        self.synth.pcm.clear()
+        self.writes.clear()
+        return pcm16
+
+
 def render_intro(
     prg_path: Path = DEFAULT_PRG,
     *,
@@ -131,72 +222,17 @@ def render_intro(
     sample_rate: int = 44_100,
 ) -> IntroRender:
     """Emulate the original player for ``seconds`` and synthesize the audio."""
-    load_addr, body = load_prg(prg_path)
-    if load_addr != PRG_LOAD_ADDR:
-        raise ValueError(
-            f"expected ALIEN.prg to load at ${PRG_LOAD_ADDR:04X}, "
-            f"got ${load_addr:04X}"
-        )
-    bus = MemoryBus()
-    bus.load(load_addr, body)
-    synth = SidSynth(sample_rate=sample_rate)
-
-    frame = -1  # init-phase writes are logged as frame -1
-    writes: list[tuple[int, int, int]] = []
-    # The CPU cycle the envelopes were last brought up to inside this IRQ:
-    # each SID access first runs them for the cycles since (PV-46), so the
-    # player's gate-off, four stores and gate-on (`$9135`-`$9149`, 26 cycles)
-    # let the release act as it does on the chip.
-    synced = 0
-
-    def sync_envelopes() -> None:
-        nonlocal synced
-        synth.advance_envelopes(cpu.cycles - synced)
-        synced = cpu.cycles
-
-    def on_write(addr: int, value: int) -> None:
-        if SID_BASE <= addr <= SID_LAST:
-            if frame >= 0:
-                sync_envelopes()
-            synth.write(addr - SID_BASE, value)
-            writes.append((frame, addr - SID_BASE, value))
-
-    def read_env3() -> int:
-        sync_envelopes()
-        return synth.env3
-
-    bus.write_listener = on_write
-    # Every simulated interrupt is a CIA jiffy tick: $D019 reads "no raster
-    # IRQ pending", steering $4D08 down the music/game-tick branch (see module
-    # docs; the raster branch is an audio-silent no-op in the intro phase).
-    bus.read_hooks[VIC_IRQ_FLAG] = lambda: 0x00
-    # The player modulates the filter with voice 3's envelope each jiffy.
-    bus.read_hooks[SID_ENV3] = read_env3
-    bus.read_hooks[SID_OSC3] = lambda: 0x00  # unused on the intro path
-
-    cpu = Cpu(bus)
-    # The game's own boot-time init, exactly as SYS 16384 runs it.
-    cpu.call(ENTRY_INIT_IRQ, max_instructions=1_000)
-    cpu.call(ENTRY_INIT_MUSIC, max_instructions=10_000)
-
+    stream = IntroStream(prg_path, sample_rate=sample_rate)
     n_frames = round(seconds * JIFFY_HZ)
-    samples_per_frame = sample_rate / JIFFY_HZ
-    pending = 0.0
     frame_ends: list[int] = []
-    for frame in range(n_frames):
-        synced = cpu.cycles
-        cpu.pc = IRQ_HANDLER
-        cpu.run(stop=lambda pc: pc >= KERNAL_BASE, max_instructions=200_000)
-        pending += samples_per_frame
-        whole = int(pending)
-        pending -= whole
-        synth.render(whole)
-        frame_ends.append(len(synth.pcm))
+    for _ in range(n_frames):
+        stream.step()
+        frame_ends.append(len(stream.synth.pcm))
     return IntroRender(
         sample_rate=sample_rate,
         frames=n_frames,
-        sid_writes=writes,
-        synth=synth,
+        sid_writes=stream.writes,
+        synth=stream.synth,
         frame_ends=frame_ends,
     )
 
@@ -259,21 +295,156 @@ def write_intro(
     loop with no seam, and the loop's end meets its own start where the
     waveforms agree (:data:`SPLICE_SEARCH_JIFFIES`).
     """
-    first = LEAD_IN_JIFFIES + CYCLE_JIFFIES
     render = render_intro(
-        prg_path,
-        seconds=(first + CYCLE_JIFFIES + SPLICE_SEARCH_JIFFIES + 1) / JIFFY_HZ,
+        prg_path, seconds=SPLICE_RENDER_JIFFIES / JIFFY_HZ,
         sample_rate=sample_rate,
     )
-    # 6120 jiffies at 60 Hz is exactly 102 s, a whole number of samples.
-    period = CYCLE_JIFFIES * sample_rate // int(JIFFY_HZ)
-    start = render.frame_ends[first - 1]
-    span = render.frame_ends[first + SPLICE_SEARCH_JIFFIES - 1] - start
-    cut = _best_splice(render.synth.pcm, start, span, period)
+    cut, period = splice(render.synth.pcm, render.frame_ends, sample_rate)
     pcm = render.synth.pcm16()
     _write_pcm16(out_path, sample_rate, pcm[: cut * 2])
     _write_pcm16(loop_path(out_path), sample_rate, pcm[cut * 2 : (cut + period) * 2])
     return render
+
+
+#: How many jiffies :func:`write_intro` renders: the lead-in, two cycles and
+#: the splice search window past the first cycle's end, plus one.
+SPLICE_RENDER_JIFFIES = (
+    LEAD_IN_JIFFIES + 2 * CYCLE_JIFFIES + SPLICE_SEARCH_JIFFIES + 1
+)
+
+
+def splice(pcm: Sequence[float], frame_ends: Sequence[int],
+           sample_rate: int) -> tuple[int, int]:
+    """Where ``intro.wav`` ends and the loop begins, and the loop's length.
+
+    ``pcm`` and ``frame_ends`` are a render of at least
+    :data:`SPLICE_RENDER_JIFFIES` from the start. Shared by
+    :func:`write_intro` and :class:`IntroLoop`, so the desktop's files and the
+    phone's loop are cut at the same sample.
+    """
+    first = LEAD_IN_JIFFIES + CYCLE_JIFFIES
+    # 6120 jiffies at 60 Hz is exactly 102 s, a whole number of samples.
+    period = CYCLE_JIFFIES * sample_rate // int(JIFFY_HZ)
+    start = frame_ends[first - 1]
+    span = frame_ends[first + SPLICE_SEARCH_JIFFIES - 1] - start
+    return _best_splice(pcm, start, span, period), period
+
+
+class IntroLoop:
+    """The title tune as a stream that stops emulating once it can loop.
+
+    For a backend that cannot load ``intro.wav`` (the Android build). It plays
+    the same thing the desktop plays — the lead-in once, then the cycle
+    forever (DISC-372), cut by :func:`splice` — but it gets there live: the
+    player is emulated jiffy by jiffy (:class:`IntroStream`) until
+    :data:`SPLICE_RENDER_JIFFIES` exist, then the emulator is dropped and the
+    stream loops the samples it kept. With ``cache_dir`` the two cuts are
+    written there as ``intro.wav`` / ``intro_loop.wav`` (the desktop's own
+    format) and read back next time, so later runs emulate nothing.
+
+    :meth:`restart` goes back to the first sample, as the desktop does each
+    time the tune starts again.
+    """
+
+    def __init__(self, prg_path: Path = DEFAULT_PRG, *,
+                 cache_dir: Path | None = None,
+                 sample_rate: int = 44_100) -> None:
+        self.sample_rate = sample_rate
+        self._cache = cache_dir
+        self._pos = 0                       # next sample to hand out
+        self._pending = 0.0
+        self._intro: bytes | None = None    # set once cut (or cached)
+        self._loop: bytes | None = None
+        self._stream: IntroStream | None = None
+        # Kept until the cut: 12409 jiffies of doubles is ~73 MB, a Python
+        # list of the same floats about four times that.
+        self._pcm = array.array("d")
+        self._pcm16 = bytearray()
+        self._frame_ends: list[int] = []
+        if cache_dir is not None:
+            intro, loop = cache_dir / DEFAULT_OUT.name, cache_dir / LOOP_NAME
+            if intro.exists() and loop.exists():
+                got = _read_pcm16(intro, sample_rate), _read_pcm16(loop, sample_rate)
+                if got[0] is not None and got[1]:
+                    self._intro, self._loop = got[0], got[1]
+        if self._intro is None:
+            self._stream = IntroStream(prg_path, sample_rate=sample_rate)
+
+    @property
+    def emulating(self) -> bool:
+        """Whether the player is still being emulated (no loop yet)."""
+        return self._intro is None
+
+    def restart(self) -> None:
+        self._pos = 0
+        self._pending = 0.0
+
+    def take(self, jiffies: int) -> bytes:
+        """The next ``jiffies`` of audio as 16-bit PCM."""
+        self._pending += jiffies * self.sample_rate / JIFFY_HZ
+        n = int(self._pending)
+        self._pending -= n
+        end = self._pos + n
+        # Emulate ahead by the splice window: the cut is only known once
+        # :data:`SPLICE_RENDER_JIFFIES` exist, and nothing past it may have been
+        # handed out by then, or the first pass would play the continuous
+        # render there instead of the desktop's loop.
+        ahead = int((SPLICE_SEARCH_JIFFIES + 2) * self.sample_rate / JIFFY_HZ) + 1
+        while self._intro is None and len(self._pcm16) < (end + ahead) * 2:
+            self._emulate_one()
+        if self._intro is None:
+            out = bytes(self._pcm16[self._pos * 2:end * 2])
+        else:
+            out = self._looped(self._pos, n)
+        self._pos = end
+        return out
+
+    def _emulate_one(self) -> None:
+        stream = self._stream
+        assert stream is not None
+        stream.step()
+        self._pcm.extend(stream.synth.pcm)
+        self._pcm16 += stream.take_pcm16()
+        self._frame_ends.append(len(self._pcm))
+        if len(self._frame_ends) >= SPLICE_RENDER_JIFFIES:
+            cut, period = splice(self._pcm, self._frame_ends, self.sample_rate)
+            self._intro = bytes(self._pcm16[: cut * 2])
+            self._loop = bytes(self._pcm16[cut * 2:(cut + period) * 2])
+            self._stream, self._pcm, self._pcm16 = None, array.array("d"), bytearray()
+            self._frame_ends = []
+            if self._cache is not None:
+                _write_pcm16(self._cache / DEFAULT_OUT.name, self.sample_rate, self._intro)
+                _write_pcm16(self._cache / LOOP_NAME, self.sample_rate, self._loop)
+
+    def _looped(self, pos: int, n: int) -> bytes:
+        intro, loop = self._intro, self._loop
+        assert intro is not None and loop is not None
+        out = bytearray()
+        at = pos * 2
+        want = n * 2
+        while want:
+            if at < len(intro):
+                piece = intro[at:at + want]
+            else:
+                off = (at - len(intro)) % len(loop)
+                piece = loop[off:off + want]
+            out += piece
+            at += len(piece)
+            want -= len(piece)
+        return bytes(out)
+
+
+def _read_pcm16(path: Path, sample_rate: int) -> bytes | None:
+    """A mono 16-bit WAV's frames, or None if it is not one at ``sample_rate``."""
+    try:
+        with wave.open(str(path), "rb") as wav:
+            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (
+                1, 2, sample_rate,
+            ):
+                return None
+            return wav.readframes(wav.getnframes())
+    except (OSError, EOFError, wave.Error):
+        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:

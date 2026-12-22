@@ -396,6 +396,7 @@ marks a follow-up that refined the entry it hangs off rather than a new finding.
 | [DISC-370](#disc-370-the-sid-envelope-is-now-the-chip-s-counter-the-title-filter-sweep-follows-it) | 2026-12-11 | the SID envelope is now the chip's counter; the title filter sweep follows it |
 | [DISC-371](#disc-371-the-title-music-s-voices-hold-full-volume-because-the-gate-on-comes-26-cycles-after-the-gate-off) | 2026-12-11 | the title music's voices hold full volume because the gate-on comes 26 cycles after the gate-off |
 | [DISC-372](#disc-372-the-title-tune-repeats-a-6120-jiffy-cycle-exactly-after-a-48-jiffy-lead-in) | 2026-12-11 | the title tune repeats a 6120-jiffy cycle exactly, after a 48-jiffy lead-in |
+| [DISC-373](#disc-373-the-app-loop-runs-the-simulation-at-7-41-ticks-a-second-not-the-7-886-it-is-set-to-found-not-yet-fixed) | 2026-12-21 | the app loop runs the simulation at 7.41 ticks a second, not the 7.886 it is set to (found, not yet fixed) |
 ---
 
 ## D-022 — The deck-plan room-identification mechanic (Upper/Middle/Lower Deck) is a blinking row-cursor
@@ -17649,3 +17650,34 @@ cycle (`_best_splice`, a 64-sample window). That is still exactly one cycle,
 only started at a different point. The wrap's step is 2178/32767, inside the
 waveform's ordinary steps (median 191, 99th percentile ~8300). Before, at the
 jiffy boundary, it was 27298. `intro.wav` is 104.74 s and the loop is 102.0 s.
+
+## DISC-373 - the app loop runs the simulation at 7.41 ticks a second, not the 7.886 it is set to (found, not yet fixed)
+
+*2026-12-21, found while measuring the loop for the efficiency goal (box
+T2). Measured, not read off the code: 224 ticks in 30.22 s of `run_app` on
+the play screen (900 frames, 29.78 fps), on the development PC; the phone
+runs the same loop.*
+
+`constants.TICK_HZ` is `MAIN_LOOP_HZ` = 7.886, the original's measured
+main-loop rate (one pass every 126.8 ms). `run_app` advances the simulation
+when `frame_start - last_tick >= tick_period` and then sets
+`last_tick = frame_start`. Frames are 33.6 ms apart, so the test first
+passes on the **fourth** frame (134.3 ms), and the 7.5 ms past the period is
+thrown away each time. The world therefore steps every four frames:
+29.78 / 4 = 7.44 a second by arithmetic, 7.41 measured. That is **6% slower
+than the original**. Every tick-counted duration (walk times, countdowns,
+the Alien's move cadence, the self-destruct timer) takes 6% longer in wall
+time than on the C64.
+
+It is the rounding DISC-358 removed from the joystick repeat, which carries
+its remainder (`_joy_repeat_in += _JOY_REPEAT_RATE`); the tick schedule does
+not. The timed front-end cards (`flow.tick()` on the same test) and the
+ENDED screen's counter have the same form.
+
+**Not changed here.** The efficiency goal changes no gameplay, and this is a
+change of game speed. The fix is the one DISC-358 made: keep the remainder
+(`last_tick += tick_period`, with a clamp after a stall so a long pause is
+not caught up, as the freeze already avoids). Gate for whoever does it: the
+measured tick rate under `run_app` inside the original's run-to-run spread
+for the main loop (7.87-7.90 Hz), the phone-session replay still identical,
+and the delay_long freeze still not caught up.

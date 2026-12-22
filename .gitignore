@@ -90,3 +90,8 @@ docs/TODO_ARCHIVE.md
 # The negation has to come after `*.bin` and friends above, and the file is .py
 # rather than .bin precisely so it is legible and diffable as source.
 !src/alien_remake/render/c64font_data.py
+
+# --- Android signing: the owner's key and its passwords never leave the machine ---
+android/keystore.properties
+*.jks
+*.keystore

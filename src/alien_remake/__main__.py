@@ -9,6 +9,8 @@ found is otherwise ``[I]`` inside ``ALIEN`` itself, after ``SYS 16384``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from dataclasses import dataclass
 
 import argparse
@@ -283,6 +285,49 @@ class _LiveRules:
     #: is exactly the kind of thing that precedent exists to keep off the
     #: one preset that has to match the disk exactly.
     weapon_breach_gates: bool
+
+
+def current_options_of(args: argparse.Namespace) -> dict[str, str]:
+    """The launch settings in the options screen's own vocabulary.
+
+    Shared with the Android bridge, which builds its `args` from the same
+    parser and the same settings file, so both start from one reading.
+    """
+    return {
+        "crt": args.crt, "front_end": args.front_end, "jones": args.jones,
+        "alien_start": args.alien_start, "death": args.death,
+        "android": args.android, "developer": args.developer,
+        "sound": args.sound, "game_audio": args.game_audio,
+        "turns": args.turns, "screen_fx": args.screen_fx,
+    }
+
+
+def apply_rules(live: _LiveRules, values: Mapping[str, str]) -> None:
+    """Set the simulation flags from the options screen's values.
+
+    The one mapping from option strings to rules, shared by the desktop's
+    options callback and the Android bridge, so a game started on either is
+    built from the same reading of the same settings.
+    """
+    from .core import options as options_module
+
+    live.alien_start = (
+        AlienStart.RANDOM if values.get("alien_start") == "random"
+        else AlienStart.ORIGINAL
+    )
+    live.jones = {
+        "classic": JonesCatch.CLASSIC,
+        "easy": JonesCatch.EASY,
+    }.get(values.get("jones", ""), JonesCatch.PATIENT)
+    live.death = {
+        "random": DeathVariant.RANDOM,
+        "fixed": DeathVariant.FIXED,
+    }.get(values.get("death", ""), DeathVariant.ORIGINAL)
+    live.android = (
+        AndroidVariant.RANDOM if values.get("android") == "random"
+        else AndroidVariant.ORIGINAL
+    )
+    live.weapon_breach_gates = not options_module.is_original(values)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -645,13 +690,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # whole-profile question `options.pointer_allowed` already asks the
     # mouse, and a second copy of this map is how a future option could come
     # to disagree with itself about what "the current options" are.
-    current_options = {
-        "crt": args.crt, "front_end": args.front_end, "jones": args.jones,
-        "alien_start": args.alien_start, "death": args.death,
-        "android": args.android, "developer": args.developer,
-        "sound": args.sound, "game_audio": args.game_audio,
-        "turns": args.turns, "screen_fx": args.screen_fx,
-    }
+    current_options = current_options_of(args)
 
     # Mutable so the in-game options screen can change them between games; the
     # factory below reads them at call time rather than closing over the
@@ -877,23 +916,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         Saving is best-effort by design (`settings.save` never raises): a
         read-only disk should cost you the persistence, not the pass.
         """
-        live.alien_start = (
-            AlienStart.RANDOM if values.get("alien_start") == "random"
-            else AlienStart.ORIGINAL
-        )
-        live.jones = {
-            "classic": JonesCatch.CLASSIC,
-            "easy": JonesCatch.EASY,
-        }.get(values.get("jones", ""), JonesCatch.PATIENT)
-        live.death = {
-            "random": DeathVariant.RANDOM,
-            "fixed": DeathVariant.FIXED,
-        }.get(values.get("death", ""), DeathVariant.ORIGINAL)
-        live.android = (
-            AndroidVariant.RANDOM if values.get("android") == "random"
-            else AndroidVariant.ORIGINAL
-        )
-        live.weapon_breach_gates = not options_module.is_original(values)
+        apply_rules(live, values)
         chosen_front = (
             FrontEnd.CLASSIC if values.get("front_end") == "classic"
             else FrontEnd.QUICK

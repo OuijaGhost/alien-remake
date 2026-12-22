@@ -36,6 +36,12 @@ from ..core.nostromo import NARCISSUS
 from ..core.scoring import competence_rating
 from ..core.state import GamePhase, WinRoute
 from ..screens import ending
+from ..screens.title import (  # noqa: F401 - the title's ROM tables
+    EGG_MC as _EGG_MC, EGG_SPRITES as _EGG_SPRITES, EPIGRAPH1 as _EPIGRAPH1,
+    EPIGRAPH1_AT as _EPIGRAPH1_AT, EPIGRAPH2 as _EPIGRAPH2,
+    EPIGRAPH2_AT as _EPIGRAPH2_AT, TITLE_LETTER_CODES as _TITLE_LETTER_CODES,
+    TITLE_LETTER_COLS as _TITLE_LETTER_COLS, TITLE_LETTER_ROW as _TITLE_LETTER_ROW,
+)
 from . import c64
 from .layout import (
     _BASIC_POKE_S, _BORDER_REVEAL_POKES, _C64_CELL, _COLS, _FRAME_HZ, _HEIGHT,
@@ -126,20 +132,6 @@ _GREEN_VALLEY_TM_POS = (210, 102)
 # `$BC + the character slot`. Slots 1-7 therefore map to pointers
 # `$BD`-`$C3`, i.e. `_PORTRAIT_SLOTS = (29..35)` in roster order, which
 # is what this tuple already held. Not best-effort: arithmetic.
-# The title's alien egg is **8 multicolor sprites**, not one (init_c $5DEB,
-# verified against ALIEN.prg): sprite pointers $C9-$D0 → graphics-bank
-# $3240-$343F, all sprite colour 5 (green) with shared multicolor $D025=7
-# (yellow) / $D026=1 (white), positioned by the 16-byte table at $5DDB. Each
-# tuple is (pointer, VIC-X, VIC-Y); screen pixel = (X-24, Y-50). The layout is
-# 2-3-3 (a narrow top over two wider rows) — the egg cracked open over its nest.
-_EGG_SPRITES = (
-    (0xC9, 157, 106), (0xCA, 181, 106),
-    (0xCB, 145, 127), (0xCC, 169, 127), (0xCD, 193, 127),
-    (0xCE, 145, 148), (0xCF, 169, 148), (0xD0, 193, 148),
-)
-# Multicolor bit-pair → C64 colour index: 01=$D025 yellow, 10=sprite colour
-# (green), 11=$D026 white (00 is transparent).
-_EGG_MC = {1: c64.YELLOW, 2: c64.GREEN, 3: c64.WHITE}
 # **[C $4460-$44B3] D-173 - the deck-plan key's own glyphs, finally extracted.**
 # D-046 cited this key for *which* five symbols exist; the bytes it draws them
 # with were never read. Decoding the key's strings (they are reverse-video
@@ -232,28 +224,6 @@ _EXIT_LINES: tuple[tuple[int, str], ...] = (
 _KEY_GRILLE_GLYPH = 0xE6
 _KEY_LADDER_UP_GLYPH = 0xD3
 _KEY_LADDER_DOWN_GLYPH = 0xD1
-# The title text, exactly as init_c/$5E74 writes it. The five "ALIEN" letters
-# are the game's own glyphs $81/$8C/$89/$85/$8E on row 1 at columns 9,14,19,24,29
-# (screen $0431/$0436/$043B/$0440/$0445); the epigraph screen codes go to row 22
-# col 3 ($0773) and row 24 col 23 ($07D7). It is **cut-out** text: the glyph's
-# 0-bits show the $D021 light-green background through the solid-black field, so
-# the colour is light green (index $0D), not white — no colour-RAM write occurs.
-_TITLE_LETTER_CODES = (0x81, 0x8C, 0x89, 0x85, 0x8E)
-_TITLE_LETTER_COLS = (9, 14, 19, 24, 29)
-_TITLE_LETTER_ROW = 1
-# The two epigraph strings as the game's raw screen codes (from $5E4A / $5E67) —
-# rendered through the game's charset they read 'We live as we dream : Alone' and
-# 'JOSEPH CONRAD'. Kept as codes (not ASCII) so the exact custom glyphs are used.
-_EPIGRAPH1 = bytes((
-    0xC9, 0x97, 0x05, 0xA0, 0x0C, 0x09, 0x16, 0x05, 0xA0, 0x01, 0x13, 0xA0,
-    0x17, 0x05, 0xA0, 0x04, 0x12, 0x05, 0x01, 0x0D, 0xA0, 0x1C, 0xA0, 0x81,
-    0x0C, 0x0F, 0x0E, 0x05, 0xC9,
-))
-_EPIGRAPH1_AT = (3, 22)           # (col, row)
-_EPIGRAPH2 = bytes((
-    0x8A, 0x0F, 0x13, 0x05, 0x10, 0x08, 0xA0, 0x83, 0x0F, 0x0E, 0x12, 0x01, 0x04,
-))
-_EPIGRAPH2_AT = (23, 24)
 def _center_routine_col(text: str, *, colour_code: bool = False) -> int:
     """Start column for BASIC's CENTER ROUTINE - **[C MENU1 390 / EXITO 2000].**
 

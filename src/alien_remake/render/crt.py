@@ -196,6 +196,12 @@ class CrtProcessor:
             for _ in range(_NOISE_FRAMES)
         ]
         self._noise_at = 0
+        #: `_tube`'s memory of its picture-only half: the last picture, and
+        #: what that half made of it. `_static_cache` off recomputes always
+        #: (the tests compare the two).
+        self._static_cache = True
+        self._static_in: Frame | None = None
+        self._static_out: Frame | None = None
         # Filled on first use; see `_dim`, `_scaled_noise` and `_bar_gains`.
         self._dim_luts: dict[float, Frame] = {}
         self._noise_scaled: list[Signal] = []
@@ -458,7 +464,37 @@ class CrtProcessor:
         return self._flash(a, envelope * (0.65 + 0.35 * abs(swing)))
 
     def _tube(self, a: Frame, *, already_copied: bool) -> Frame:
-        """The always-on layer: what the display does to any signal."""
+        """The always-on layer: what the display does to any signal.
+
+        **The first half is remembered.** Chroma bleed, bloom and the
+        scanlines are a function of the picture alone; nothing about the tube
+        (its phase, its clock, the previous frame) enters them. And the
+        picture is usually the one just processed: the tube is re-presented
+        four times for every game frame (`TUBE_HZ` over 30), and most game
+        frames are themselves unchanged, since the simulation ticks 7.9 times
+        a second. So the result of that half is kept with the picture it came
+        from, and a picture equal to it gets the kept result. Comparing two
+        frames costs a small fraction of redoing the half (measured at
+        384x264: 0.03 ms against 2.2 ms), and what comes out is by
+        construction what recomputing would give. The second half (interlace,
+        the rolling bar, persistence, noise) changes on every tube frame and
+        always runs.
+        """
+        kept_in = self._static_in
+        if (self._static_cache and kept_in is not None
+                and kept_in.shape == a.shape and np.array_equal(kept_in, a)):
+            # A copy: the second half dims rows of it in place.
+            assert self._static_out is not None
+            return self._tube_moving(self._static_out.copy())
+        source = a.copy() if self._static_cache else None
+        a = self._tube_static(a, already_copied=already_copied)
+        if source is not None:
+            self._static_in = source
+            self._static_out = a.copy()
+        return self._tube_moving(a)
+
+    def _tube_static(self, a: Frame, *, already_copied: bool) -> Frame:
+        """What the tube does that depends on the picture alone."""
         s = self.settings
 
         if s.chroma_bleed:
@@ -474,23 +510,43 @@ class CrtProcessor:
             # Weights are Rec.601 x256 (77/150/29 sum to 256, so the shift is
             # exact and no rounding drift accumulates across the blur taps).
             k = max(1, s.chroma_bleed_width)
-            i = a.astype(np.int16)
-            # **The weighted sum is computed in int32 and only then narrowed.**
-            # In int16 it overflows on anything bright: white is
+            # **The weighted sum needs sixteen unsigned bits, no more.** In
+            # int16 it overflows on anything bright: white is
             # 77*255 + 150*255 + 29*255 = 65025 against a 32767 ceiling, so
             # highlights wrapped negative and came out dark — a white column
-            # measured 189 where it should read 765. The blur itself stays in
-            # int16, where the widest value is four taps of +-255.
+            # measured 189 where it should read 765. 65025 fits uint16, so
+            # one widening of the frame serves the sum and the blur. The blur
+            # itself is int16, where the widest value is four taps of +-255.
+            #
+            # **Luma is taken from and put back on one channel at a time.**
+            # Subtracting a (w, h, 1) array from a (w, h, 3) one makes numpy
+            # run its inner loop over the three channels of each pixel; a
+            # channel at a time, the loop runs down a whole column. Same
+            # numbers, measured 3.4 ms -> 1.0 ms for this stage at 481x216,
+            # which was the most expensive in the chain.
+            wide = a.astype(np.uint16)
             luma = (
-                (77 * a[:, :, 0].astype(np.int32)
-                 + 150 * a[:, :, 1].astype(np.int32)
-                 + 29 * a[:, :, 2].astype(np.int32)) >> 8
-            ).astype(np.int16)[:, :, None]
-            chroma = i - luma
+                (wide[:, :, 0] * 77 + wide[:, :, 1] * 150 + wide[:, :, 2] * 29)
+                >> 8
+            ).view(np.int16)
+            chroma = wide.view(np.int16)        # 0..255 reads the same signed
+            for channel in range(3):
+                chroma[:, :, channel] -= luma
             acc = chroma.copy()
             for shift in range(1, k + 1):
-                acc += np.roll(chroma, shift, axis=0)
-            a = np.clip(luma + acc // (k + 1), 0, 255).astype(np.uint8)
+                # `acc += np.roll(chroma, shift, axis=0)`, without the copy
+                # of the frame `roll` makes on each tap.
+                by = shift % chroma.shape[0]     # `roll` wraps; so must this
+                if by:
+                    acc[by:] += chroma[:-by]
+                    acc[:by] += chroma[-by:]
+                else:
+                    acc += chroma
+            acc //= (k + 1)
+            for channel in range(3):
+                acc[:, :, channel] += luma
+            np.clip(acc, 0, 255, out=acc)
+            a = acc.astype(np.uint8)
         elif not already_copied:
             a = a.copy()
 
@@ -521,6 +577,11 @@ class CrtProcessor:
                     ).astype(np.uint8)
             keep = 1.0 - min(1.0, s.scanline_depth)
             a[:, ::2] = np.take(self._dim(keep), a[:, ::2])
+        return a
+
+    def _tube_moving(self, a: Frame) -> Frame:
+        """What changes with every tube frame. ``a`` is modified in place."""
+        s = self.settings
 
         if s.interlace:
             # Alternating field dimmed slightly each tube frame. Gentle on
@@ -576,7 +637,14 @@ class CrtProcessor:
                 noise = (self._noise[self._noise_at] * (s.noise_amount + extra)) >> 8
             else:
                 noise = self._scaled_noise(s.noise_amount)
-            a = np.clip(a.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+            # One channel at a time, for the reason given at the chroma bleed:
+            # the noise field is (w, h, 1). Measured 1.0 ms -> 0.4 ms.
+            lit = a.astype(np.int16)
+            grain = noise[:, :, 0]
+            for channel in range(3):
+                lit[:, :, channel] += grain
+            np.clip(lit, 0, 255, out=lit)
+            a = lit.astype(np.uint8)
         return a
 
 

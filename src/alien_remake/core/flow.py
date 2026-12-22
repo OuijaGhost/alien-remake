@@ -17,6 +17,7 @@ Simulation`. Rendering and pacing live in the backend / app loop.
 
 from __future__ import annotations
 
+import random
 from collections.abc import Callable
 from enum import Enum, auto
 
@@ -239,8 +240,13 @@ def default_simulation(
     jones_catch: JonesCatch = JonesCatch.PATIENT,
     android_variant: AndroidVariant = AndroidVariant.ORIGINAL,
     weapon_breach_gates: bool = False,
+    rng: random.Random | None = None,
 ) -> Simulation:
     """Build a starting Simulation and initialise its awake-crew count.
+
+    ``rng`` is the simulation's own generator; left out, it makes a fresh
+    unseeded one, as always. A seeded one makes a whole game repeatable (the
+    phone-against-desktop replay, `render/trace.py`).
 
     ``awake_crew`` (informational since FV-2.5/D-062 retired the invented
     oxygen system) is set to however many
@@ -251,7 +257,7 @@ def default_simulation(
     sim = Simulation(
         mode=mode, death_variant=death_variant, alien_start=alien_start,
         jones_catch=jones_catch, android_variant=android_variant,
-        weapon_breach_gates=weapon_breach_gates,
+        weapon_breach_gates=weapon_breach_gates, rng=rng,
     )
     sim.state.awake_crew = sum(
         1 for c in sim.state.crew.values() if c.alive and c.awake
