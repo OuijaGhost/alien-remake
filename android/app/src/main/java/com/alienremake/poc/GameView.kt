@@ -40,6 +40,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
     @Volatile var status: String = "Starting..."
     @Volatile var showHud: Boolean = true
     @Volatile private var py: PyObject? = null
+    /** Frames pushed by the game loop; null = ask Python for them (the old way). */
+    @Volatile var sink: FrameSink? = null
     @Volatile private var running = false
     private var thread: Thread? = null
 
@@ -143,7 +145,37 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
         var hudAt = 0L
         while (running) {
             val module = py
-            if (module != null) {
+            val pushed = sink
+            if (module != null && pushed != null) {
+                // The game loop left the frame here: no call into Python.
+                val seq = pushed.seq
+                val f = pushed.latest
+                if (f != null && seq != lastSeq) {
+                    val t0 = System.nanoTime()
+                    if (f.width != frameW || f.height != frameH) {
+                        frameW = f.width
+                        frameH = f.height
+                        bitmap = Bitmap.createBitmap(frameW, frameH, Bitmap.Config.ARGB_8888)
+                    }
+                    // Already R, G, B, A, the bitmap's own layout: one copy.
+                    bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(f.pixels))
+                    fieldX = f.fieldX
+                    fieldY = f.fieldY
+                    border = f.border
+                    strip = f.strip
+                    convertMs = convertMs * 0.9 + (System.nanoTime() - t0) / 1e6 * 0.1
+                    lastSeq = seq
+                    val now = System.nanoTime()
+                    shownAt.addLast(now)
+                    while (shownAt.size > 1 && now - shownAt.first() > 1_000_000_000L) shownAt.removeFirst()
+                }
+                val now = System.nanoTime()
+                if (now - hudAt > 500_000_000L) {
+                    hud = pushed.stats
+                    hudAt = now
+                    Log.i("AlienProof", "$hud | shown ${shownAt.size} fps convert %.2f ms strip [$strip] sfx plays ${SfxMixer.live.plays} u${SfxMixer.live.underruns}".format(convertMs))
+                }
+            } else if (module != null) {
                 val result = module.callAttr("take_frame", lastSeq).asList()
                 val seq = result[0].toInt()
                 val data = result[1]

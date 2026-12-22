@@ -104,9 +104,14 @@ class MainActivity : Activity() {
                 val profile = if (debug) intent.getStringExtra("profile") ?: "" else ""
                 // The effects are mixed in Kotlin (SfxMixer); a debug build first
                 // has Python check a second mixer against its own, byte for byte.
+                // Frames are pushed by the game loop. `--ez pull true` (debug)
+                // goes back to the draw thread asking Python for each one,
+                // to measure the two against each other on one build.
+                val frames = if (debug && intent.getBooleanExtra("pull", false)) null else FrameSink()
                 val report = py.callAttr(
                     "start", filesDir.absolutePath, nib.absolutePath, seed, profile,
                     SfxMixer.live, if (debug) SfxMixer() else null,
+                    frames,
                 ).toString()
                 Log.i("AlienProof", "start: $report")
                 runOnUiThread {
@@ -116,6 +121,7 @@ class MainActivity : Activity() {
                     if (inFront) py.callAttr("unpause")
                     registerTestInput(py)
                     view.status = report
+                    view.sink = frames
                     view.attach(py)
                     music = MusicThread(py).also { it.start() }
                     sfx = SfxThread(SfxMixer.live, py.callAttr("sfx_rate").toInt()).also { it.start() }

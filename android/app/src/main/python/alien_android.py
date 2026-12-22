@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import sys
+import numpy as np
 import threading
 import time
 import traceback
@@ -87,6 +88,11 @@ class AndroidBackend:
         self._paused_for = 0.0               # seconds spent parked, in all
         self.saves = 0
         #: Test hook (box S2): fire an effect every second.
+        #: The host's `FrameSink`: each finished frame is handed to it from
+        #: this thread, so the host's draw thread never calls Python.
+        self.frame_sink: Any = None
+        self._rgba: Any = None
+        self._stats_at = 0.0
         self.sfx_stress = False
         self._stress_at = 0.0
         self.stress_fired = 0
@@ -187,7 +193,8 @@ class AndroidBackend:
         # phone has said how big it is - border, field, and the CRT chain when
         # the options screen has it on - presented by the desktop's own code.
         window = r._window
-        data = window.rgb.tobytes()      # RGB, row-major
+        # Pulled frames (no sink) are RGB, row-major.
+        data = window.rgb.tobytes() if self.frame_sink is None else None
         field = r.field_rect()
         shape = (window.get_width(), window.get_height(), field.x, field.y)
         border = _argb(r._last_border)
@@ -203,6 +210,23 @@ class AndroidBackend:
                 clip.play()  # type: ignore[attr-defined]
                 self.stress_fired += 1
         strip = _touch.strip_keys(flow) if _touch is not None else ""
+        sink = self.frame_sink
+        if sink is not None:
+            # R, G, B, A: the byte order of Android's ARGB_8888 bitmap, so
+            # the host copies it in whole. A channel at a time (see
+            # `pglite._fill_value` for why that is the fast way).
+            rgb = window.rgb
+            buf = self._rgba
+            if buf is None or buf.shape[:2] != rgb.shape[:2]:
+                buf = self._rgba = np.full((*rgb.shape[:2], 4), 255, dtype=np.uint8)
+            buf[:, :, 0] = rgb[:, :, 0]
+            buf[:, :, 1] = rgb[:, :, 1]
+            buf[:, :, 2] = rgb[:, :, 2]
+            sink.frame(buf.tobytes(), shape[0], shape[1], shape[2], shape[3],
+                       border, strip)
+            if t0 - self._stats_at >= 0.5:
+                self._stats_at = t0
+                sink.stats(_stats_line())
         t1 = time.perf_counter()
         with self._lock:
             self._latest = data
@@ -289,6 +313,8 @@ def _run(flow: GameFlow, backend: AndroidBackend) -> None:
         run_app(flow, backend, frame_hz=30.0, now=backend.clock)
     except Exception:  # pragma: no cover - reported to the HUD
         _error = traceback.format_exc()
+        if backend.frame_sink is not None:
+            backend.frame_sink.stats(_error)   # nobody is left to push it
 
 
 def _launch_options() -> "tuple[dict[str, str], bool]":
@@ -414,7 +440,7 @@ def sfx_selftest(java_mixer: Any) -> str:
 
 def start(work_dir: str, nib_path: str, trace_seed: int = -1,
           trace_profile: str = "", sfx_sink: Any = None,
-          sfx_test: Any = None) -> str:
+          sfx_test: Any = None, frame_sink: Any = None) -> str:
     """Decode the disk if needed, then start the game loop on its own thread.
 
     ``trace_seed`` >= 0 (debug builds only, from the launch intent) starts a
@@ -447,6 +473,7 @@ def start(work_dir: str, nib_path: str, trace_seed: int = -1,
     renderer = PygameRenderer(scale=1, tiles=tiles, intro_wav=None,
                               reference_dir=work / "no-supplied-art")
     _backend = AndroidBackend(renderer)
+    _backend.frame_sink = frame_sink
     _touch = TouchInput(renderer)
     # Rendered here, before the game loop starts, so the UI thread never
     # draws text through the renderer while the loop is using it.
@@ -708,7 +735,12 @@ def music_rate() -> int:
 
 
 def stats() -> str:
+    """The read-out line, asked for by the host (the pull path)."""
     _calls["stats"] += 1
+    return _stats_line()
+
+
+def _stats_line() -> str:
     if _error:
         return _error
     if _backend is None:
