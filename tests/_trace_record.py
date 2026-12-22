@@ -52,9 +52,15 @@ class Session:
         values = GameFlow().options.values
         model = GameFlow().options
         model.apply_profile(profile)
+        assert options_module.profile_of(model.values) == profile
         values = dict(model.values)
+        # The CRT look is presentation: it changes no state, panel or screen,
+        # which is all a trace compares, and running its chain on every pass
+        # of the recording and of the replay took the two tests from 15 s to
+        # 95 s. Its pixels are checked by `test_pglite_parity.py`'s window
+        # frames instead.
+        values["crt"] = "off"
         self.flow = build_flow(self.renderer, values, seed=SEED)
-        assert options_module.profile_of(self.flow.options.values) == profile
         self.passes = 0
         self.play = 0
         self.play_passes = play_passes
