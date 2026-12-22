@@ -92,6 +92,9 @@ class AndroidBackend:
         #: this thread, so the host's draw thread never calls Python.
         self.frame_sink: Any = None
         self._rgba: Any = None
+        self._pushed: Any = None            # the window as last sent
+        self._pushed_meta: Any = None
+        self.frames_skipped = 0
         self._stats_at = 0.0
         self.sfx_stress = False
         self._stress_at = 0.0
@@ -211,11 +214,26 @@ class AndroidBackend:
                 self.stress_fired += 1
         strip = _touch.strip_keys(flow) if _touch is not None else ""
         sink = self.frame_sink
+        rgb = window.rgb
+        meta = (shape, border, strip)
+        if (sink is not None and meta == self._pushed_meta
+                and self._pushed is not None
+                and self._pushed.shape == rgb.shape
+                and np.array_equal(self._pushed, rgb)):
+            # The same picture as the last one sent: nothing to send, and the
+            # host has nothing to redraw. (The simulation ticks 7.9 times a
+            # second and most screens stand still between ticks. With the CRT
+            # look on the tube's noise makes every frame new, so this never
+            # holds a moving tube back.)
+            self.frames_skipped += 1
+            sink = None
+        elif sink is not None:
+            self._pushed = rgb.copy()
+            self._pushed_meta = meta
         if sink is not None:
             # R, G, B, A: the byte order of Android's ARGB_8888 bitmap, so
             # the host copies it in whole. A channel at a time (see
             # `pglite._fill_value` for why that is the fast way).
-            rgb = window.rgb
             buf = self._rgba
             if buf is None or buf.shape[:2] != rgb.shape[:2]:
                 buf = self._rgba = np.full((*rgb.shape[:2], 4), 255, dtype=np.uint8)
@@ -224,9 +242,10 @@ class AndroidBackend:
             buf[:, :, 2] = rgb[:, :, 2]
             sink.frame(buf.tobytes(), shape[0], shape[1], shape[2], shape[3],
                        border, strip)
-            if t0 - self._stats_at >= 0.5:
-                self._stats_at = t0
-                sink.stats(_stats_line())
+
+        if self.frame_sink is not None and t0 - self._stats_at >= 0.5:
+            self._stats_at = t0
+            self.frame_sink.stats(_stats_line())
         t1 = time.perf_counter()
         with self._lock:
             self._latest = data
@@ -761,6 +780,6 @@ def _stats_line() -> str:
         f" (cpu {_backend.draw_split()[0]:.2f} wait {_backend.draw_split()[1]:.2f})"
         f"  calls/s {_call_rates()}  {music}"
         f"  underruns {_underruns}"
-        f"  saves {_backend.saves}"
+        f"  saves {_backend.saves}  same {_backend.frames_skipped}"
         + (f"  stress {_backend.stress_fired}" if _backend.sfx_stress else "")
     )

@@ -23,12 +23,33 @@ class FrameSink {
     @Volatile var stats = ""
         private set
 
+    private val lock = Object()
+
     fun frame(
         pixels: ByteArray, width: Int, height: Int, fieldX: Int, fieldY: Int,
         border: Int, strip: String,
     ) {
-        latest = Frame(pixels, width, height, fieldX, fieldY, border, strip)
-        seq++
+        synchronized(lock) {
+            latest = Frame(pixels, width, height, fieldX, fieldY, border, strip)
+            seq++
+            lock.notifyAll()
+        }
+    }
+
+    /** Wake the draw thread although no frame came (a control changed). */
+    fun poke() {
+        synchronized(lock) { lock.notifyAll() }
+    }
+
+    /**
+     * Wait until a frame newer than [last] is here, someone [poke]s, or
+     * [millis] pass. The draw thread sleeps here when it has nothing new to
+     * show: the game only pushes a frame that differs from the one before.
+     */
+    fun await(last: Int, millis: Long) {
+        synchronized(lock) {
+            if (seq == last && millis > 0) lock.wait(millis)
+        }
     }
 
     fun stats(text: String) {

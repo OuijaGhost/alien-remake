@@ -90,6 +90,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
     @Volatile private var knobY = 0f
     @Volatile private var pressedUntil = 0L
     @Volatile private var pressedWhat = ""
+    /** The controls changed (or the surface is new): draw even with no new frame. */
+    @Volatile private var dirty = true
+
+    private fun redraw() {
+        dirty = true
+        sink?.poke()
+    }
 
     init { holder.addCallback(this) }
 
@@ -99,13 +106,17 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         running = true
+        dirty = true
         thread = Thread(::drawLoop, "draw").also { it.start() }
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        redraw()
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         running = false
+        sink?.poke()
         thread?.join()
     }
 
@@ -147,6 +158,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
             val module = py
             val pushed = sink
             if (module != null && pushed != null) {
+                // Nothing new to show: sleep until there is. The game pushes
+                // only frames that differ, so a still picture costs no
+                // redraws; a touched control, a flash ending and the
+                // read-out (twice a second) wake it too.
+                if (pushed.seq == lastSeq && !dirty) {
+                    val flashLeft = (pressedUntil - System.nanoTime()) / 1_000_000L
+                    pushed.await(lastSeq, if (flashLeft > 0) flashLeft + 1 else 250L)
+                }
+                dirty = false
                 // The game loop left the frame here: no call into Python.
                 val seq = pushed.seq
                 val f = pushed.latest
@@ -344,6 +364,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
     private fun flash(what: String) {
         pressedWhat = what
         pressedUntil = System.nanoTime() + 150_000_000L
+        redraw()
     }
 
     /** The stick's direction from where the finger is: 8 ways, with a dead centre. */
@@ -366,6 +387,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
             stickDy = dy
             module.callAttr("touch_stick", dx, dy)
         }
+        redraw()        // the knob follows the finger
     }
 
     private fun pointerDown(lay: Layout, id: Int, x: Float, y: Float, module: PyObject) {
@@ -399,6 +421,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback 
 
     private fun releaseStick(module: PyObject) {
         stickPointer = -1
+        redraw()
         if (stickDx != 0 || stickDy != 0) {
             stickDx = 0
             stickDy = 0
