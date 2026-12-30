@@ -1,0 +1,20 @@
+# The interface sounds that ship with the game, and where each came from.
+#
+# Both are edits, saved as 16-bit mono at 44.1 kHz, of recordings their authors
+# released under CC0. A cue in your own `sounds` folder replaces
+# the one here.
+
+[crt_warmup]
+file = "crt_warmup.wav"
+title = "Computer CRT monitor turn on/off"
+author = "Sanderboah"
+source = "https://freesound.org/people/Sanderboah/sounds/838727/"
+licence = "CC0 1.0 Universal (public domain dedication)"
+licence_url = "http://creativecommons.org/publicdomain/zero/1.0/"
+
+[menu_select]
+title = "Gel Gun Shooting (Semi)"
+author = "G.M_Isaac"
+source = "https://freesound.org/people/G.M_Isaac/sounds/864440/"
+licence = "CC0 1.0 Universal (public domain dedication)"
+licence_url = "http://creativecommons.org/publicdomain/zero/1.0/"

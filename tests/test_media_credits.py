@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from alien_remake import assets, media
+from alien_remake.audio import samples
 
 
 def _root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -28,6 +29,8 @@ def _root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
     monkeypatch.setenv(assets.ENV_VAR, str(tmp_path))
     monkeypatch.setattr(assets, "asset_roots", lambda: (tmp_path,))
+    # The sounds that ship are credited too; these tests are about supplied media.
+    monkeypatch.setattr(samples, "BUNDLED", tmp_path / "none-shipped")
     return tmp_path
 
 

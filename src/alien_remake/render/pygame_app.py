@@ -582,13 +582,8 @@ class PygameRenderer(
         self.startup_report: Any = startup_report
         #: The sampled-audio player (S1/S2). Built even when both audio
         #: settings are off, so switching one on mid-run finds it there.
-        from ..audio.samples import DIRECTORY as _SOUND_DIR, SamplePlayer
-        from .. import assets as _assets
-        _dir = next(
-            (r / _SOUND_DIR for r in _assets.asset_roots()
-             if (r / _SOUND_DIR).is_dir()), None,
-        )
-        self._samples: Any = SamplePlayer(_dir)
+        from ..audio import samples as _samples_module
+        self._samples: Any = _samples_module.player()
         #: What the last drawn frame showed, so `_emit_for` can tell a
         #: change from a repeat without the input handlers reporting it.
         self._cue_screen: Any = None

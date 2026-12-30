@@ -35,4 +35,6 @@ It does not cover:
 * Commodore's BASIC, KERNAL and character-generator ROMs. The ROM files are not
   included; the character ROM's glyph bitmaps are, in
   src/alien_remake/render/c64font_data.py, and are not licensed under MIT.
+* The sounds in src/alien_remake/sounds/, which are edits of recordings their
+  authors released under CC0 1.0; sounds.toml there names them.
 * The VICE emulator (GPL), used only as a development instrument.

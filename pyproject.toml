@@ -49,6 +49,10 @@ alien-remake = "alien_remake.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# The CC0 interface sounds the game ships with (see their own sounds.toml).
+[tool.setuptools.package-data]
+alien_remake = ["sounds/*", "sounds/*/*"]
+
 [tool.pytest.ini_options]
 minversion = "7.0"
 pythonpath = ["src"]
