@@ -185,8 +185,26 @@ def test_idle_refreshes_the_tube_at_120hz_over_a_30fps_frame(
     monkeypatch.setattr(PygameRenderer, "_retube", lambda self: tubed.append(1))
     renderer.crt = preset("full")
     renderer._crt_live = True
+    # On a display that can show them (DEC-051: the count now follows the
+    # display's own rate; this machine's may be 60).
+    renderer._display_hz = 120.0
     renderer.idle(1 / 30)
     assert len(tubed) == 3, f"{len(tubed) + 1} refreshes in a 30 fps frame"
+
+    # A 60 Hz panel cannot show four pictures in a 30 fps frame: one extra
+    # present, not three (box D2).
+    tubed.clear()
+    clock[0] = 0.0
+    renderer._display_hz = 60.0
+    renderer.idle(1 / 30)
+    assert len(tubed) == 1, f"{len(tubed) + 1} refreshes on a 60 Hz display"
+
+    # A display that does not say (0) keeps the designed rate.
+    tubed.clear()
+    clock[0] = 0.0
+    renderer._display_hz = 0.0
+    renderer.idle(1 / 30)
+    assert len(tubed) == 3
 
 
 # --- the trigger boundary -------------------------------------------------
@@ -492,6 +510,35 @@ def test_motion_blur_leaves_a_trail_while_the_picture_moves() -> None:
     proc.advance(1 / 120)
     after = proc.process(black)
     assert after.max() > 100, "black after white showed no persistence"
+
+
+def test_the_trail_is_a_length_of_time_not_a_number_of_presents() -> None:
+    """DEC-051: what is left of a picture after 1/30 s is the same whether the
+    tube was presented four times in it (120 a second) or once (30)."""
+    black = np.zeros((64, 64, 3), dtype=np.uint8)
+    white = np.full((64, 64, 3), 255, dtype=np.uint8)
+
+    def left_after(presents: int) -> int:
+        proc = CrtProcessor((64, 64), _bare(motion_blur=0.6))
+        proc.advance(1 / 120)
+        proc.process(white)
+        out = white
+        for _ in range(presents):
+            proc.advance((1 / 30) / presents)
+            out = proc.process(black)
+        return int(out.max())
+
+    often, once = left_after(4), left_after(1)
+    assert once > 0, "no trail at all at 30 presents a second"
+    # 255 * 0.6**4 = 33; each step rounds down, so the two differ by a few.
+    assert abs(often - once) <= 4, (often, once)
+    assert abs(once - 33) <= 2, once   # 255 * 0.6**4
+    # One present per tube frame is exactly the filter as it always was.
+    proc = CrtProcessor((64, 64), _bare(motion_blur=0.6))
+    proc.advance(1 / 120)
+    proc.process(white)
+    proc.advance(1 / 120)
+    assert int(proc.process(black).max()) == (255 * int(0.6 * 256)) >> 8
 
 
 def test_the_raster_bar_rolls_on_wall_clock_and_wraps() -> None:

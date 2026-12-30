@@ -151,6 +151,38 @@ Release builds have none of these.
 | Play with the CRT look off / `subtle` / `full` | draw 15.2 / 24.2 / 24.6 ms median; 30 fps shown in all three, lowest half-second sample 30 / 27 / 29 | 2026-12-21 |
 | Release APK | 34,972,179 bytes (the two-ABI debug build was 63,206,251), no disk-derived file inside; runs on the phone at 30 fps with effects | 2026-12-21 |
 
+### Before and after the efficiency work (Pixel 7, Android 17, 2026-12-21)
+
+Each run starts from cleared data and is driven by touch through the same
+states. "Before" is commit 07642d0; "after" is the frame hand-off in which
+the game loop pushes each new frame to Kotlin and an unchanged frame is not
+sent. CPU is the whole process as a share of one core.
+
+| State | Before | After |
+|---|---|---|
+| First-run screen (still) | 127% | 60% |
+| First launch, tune being emulated | 151%, 21.6 fps, 359 music underruns | 79%, 29.2 fps, 0-1 underruns |
+| First launch, time until the tune's loop is cut | 253 s | 206 s |
+| Selection screen (still) | 111% | 43% |
+| Play, CRT off | 121% | 52% |
+| Play, CRT `subtle` / `full` | 136% / 135% | 101% / 101% |
+| Kotlin's work per frame | 6-7 ms | 0.3-0.6 ms |
+| CRT chain alone, repeated picture | 6.7 ms | 1.2 ms |
+| Disk decode and effects, first launch | 8.3 s | 8.5 s |
+
+The frame rate in play was 29.4 fps before and after. The same build with
+the old pull path (`--ez pull true`) used 101% in play and 94% on the
+selection screen, and during the first launch its draw waited 24 ms of 35
+for the interpreter lock. After the change the game loop is 39-43% of a core
+on a still screen, the music thread 8-9%, effects 2-5%, drawing 2%.
+
+This phone lowers its clock when the load is light (0.45 GHz on average in
+play), so CPU share understates a saving made after that point. Counted as
+instructions executed a second (`simpleperf stat --app`), caching whole
+rendered lines of text and the CONTROL list's fixed rows took play from
+210 million to 106 million, the selection screen from 98 to 83 million, and
+play with the CRT `full` from 1,033 to 941 million.
+
 Not checked on the phone:
 
 - the power key (screen off and on). It takes the same path as going home
@@ -176,3 +208,11 @@ code and starts off: the first settings an install saves get `crt = off`
 from then on the options screen's CRT row decides. With UPDATED chosen and
 the CRT off the options screen reads CUSTOM, because UPDATED's own CRT value
 is `subtle`.
+
+## DEC-051 — the CRT's trail is a length of time (owner, 2026-12-21)
+
+The phosphor trail used to be applied once per present, so it lasted four
+times longer on a phone presenting 30 times a second than the 120 Hz tube it
+was designed on. It is now measured in time (DISC-374): the phone's CRT look
+has the desktop's trail. This applies to the desktop as well, which also
+stops making presents its display cannot show.

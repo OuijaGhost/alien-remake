@@ -55,12 +55,7 @@ class Slot:
 
 
 def _sound_player() -> samples.SamplePlayer:
-    directory = next(
-        (root / samples.DIRECTORY for root in assets.asset_roots()
-         if (root / samples.DIRECTORY).is_dir()),
-        None,
-    )
-    return samples.SamplePlayer(directory)
+    return samples.player()
 
 
 def slots() -> list[Slot]:

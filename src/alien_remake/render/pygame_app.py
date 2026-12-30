@@ -358,7 +358,10 @@ _ALIEN_SPRITE_FRAME_TICKS = max(1, round(_FRAME_HZ / _ALIEN_ANIM_HZ))
 
 # The emulated-real SID intro (alien_remake.audio.intro), a derived
 # artifact under out/ — never a source. Best-effort playback; see close().
-_DEFAULT_INTRO_WAV = assets.find("intro.wav")
+#: "Look the tune up when the renderer is built". Not looked up here: the
+#: first-run disk picker writes `intro.wav` *after* this module is imported, so
+#: a path resolved at import was None for that whole run and the title was silent.
+_FIND_INTRO = Path("intro.wav")
 
 
 
@@ -389,7 +392,7 @@ class PygameRenderer(
         scale: int = _SCALE,
         ship: ShipMap | None = None,
         tiles: TileSet | None = None,
-        intro_wav: Path | None = _DEFAULT_INTRO_WAV,
+        intro_wav: Path | None = _FIND_INTRO,
         reference_dir: Path = _DEFAULT_REFERENCE_DIR,
         front_end: FrontEnd = FrontEnd.QUICK,
         crt: CrtSettings | None = None,
@@ -446,6 +449,7 @@ class PygameRenderer(
         self._crt_deck: int | None = None       # last deck the map was showing
         self._crt_crew_deck: tuple[str, int] | None = None
         self._crt_at = time.perf_counter()
+        self._display_hz: float | None = None
         self._last_border = _BORDER_COLOUR
         #: Reused scaling destination; see `_blit_field`.
         self._scaled: pygame.Surface | None = None
@@ -498,7 +502,9 @@ class PygameRenderer(
         # The SID intro tune is scoped to the intro phase (title + selection),
         # matching the original's `$60A8` gate — it starts on the title and stops
         # once the game begins (see `_update_intro_music`).
-        self._intro_wav = intro_wav
+        self._intro_wav = (
+            assets.find(_FIND_INTRO.name) if intro_wav is _FIND_INTRO else intro_wav
+        )
         self._music_playing = False
         # Lazily-rendered SFX (D-088). `None` means "tried and unavailable", so
         # a machine with no audio device pays the render cost at most once.
@@ -536,6 +542,7 @@ class PygameRenderer(
         self._heartbeat_composure: int | None = None
         self._heartbeat_rate: int | None = None
         self._glyph_cache: dict[object, pygame.Surface] = {}
+        self._line_cache: dict[object, pygame.Surface] = {}
         # Debug-overlay counters (Ctrl+3). Three perf_counter() calls a frame,
         # left live rather than branched around: measured well under a
         # microsecond, and history that only starts when you enable the overlay
@@ -575,13 +582,8 @@ class PygameRenderer(
         self.startup_report: Any = startup_report
         #: The sampled-audio player (S1/S2). Built even when both audio
         #: settings are off, so switching one on mid-run finds it there.
-        from ..audio.samples import DIRECTORY as _SOUND_DIR, SamplePlayer
-        from .. import assets as _assets
-        _dir = next(
-            (r / _SOUND_DIR for r in _assets.asset_roots()
-             if (r / _SOUND_DIR).is_dir()), None,
-        )
-        self._samples: Any = SamplePlayer(_dir)
+        from ..audio import samples as _samples_module
+        self._samples: Any = _samples_module.player()
         #: What the last drawn frame showed, so `_emit_for` can tell a
         #: change from a repeat without the input handlers reporting it.
         self._cue_screen: Any = None
@@ -1017,6 +1019,30 @@ class PygameRenderer(
         self._paint()
         pygame.display.flip()
 
+    def _tube_present_hz(self) -> float:
+        """How often the tube is worth presenting: `TUBE_HZ`, or the display's
+        own refresh rate when that is lower (DEC-051, box D2).
+
+        A present the panel cannot show is the whole CRT chain run for
+        nothing: on a 60 Hz display the loop was making 89 presents a second
+        and 29 of them were never seen. The picture at each present that *is*
+        shown is unchanged, and since the phosphor trail is measured in time
+        (`CrtProcessor._tube_moving`) its length does not depend on this.
+        Asked once: the answer is 0 when the system does not know, and a
+        display's rate does not change under a running window.
+        """
+        hz = self._display_hz
+        if hz is None:
+            hz = 0.0
+            ask = getattr(pygame.display, "get_current_refresh_rate", None)
+            if ask is not None:
+                try:
+                    hz = float(ask())
+                except pygame.error:
+                    hz = 0.0
+            self._display_hz = hz
+        return min(TUBE_HZ, hz) if hz >= 30.0 else TUBE_HZ
+
     def idle(self, seconds: float) -> None:
         """Spend the frame's leftover time on the tube instead of sleeping.
 
@@ -1036,7 +1062,7 @@ class PygameRenderer(
         if not self._crt_running():
             time.sleep(seconds)
             return
-        period = 1.0 / TUBE_HZ
+        period = 1.0 / self._tube_present_hz()
         deadline = time.perf_counter() + seconds
         while True:
             left = deadline - time.perf_counter()
@@ -1198,9 +1224,18 @@ class PygameRenderer(
         c64_font: bool = True,
     ) -> pygame.Surface:
         """Cached front for :meth:`_render_glyph` — see `_GLYPH_CACHE_MAX`."""
-        if len(text) > self._GLYPH_CACHE_MAX_LEN:
-            return self._render_glyph(text, fg, bg, big=big, c64_font=c64_font)
         key = (text, fg, bg, big, c64_font)
+        if len(text) > self._GLYPH_CACHE_MAX_LEN:
+            # Whole lines (panel rows, the status line, the loader screens'
+            # text) are the same from frame to frame too. Kept apart from the
+            # per-character cache so a run of changing lines cannot empty it.
+            line = self._line_cache.get(key)
+            if line is None:
+                line = self._render_glyph(text, fg, bg, big=big, c64_font=c64_font)
+                if len(self._line_cache) >= self._LINE_CACHE_MAX:
+                    self._line_cache.clear()
+                self._line_cache[key] = line
+            return line
         hit = self._glyph_cache.get(key)
         if hit is None:
             hit = self._render_glyph(text, fg, bg, big=big, c64_font=c64_font)
@@ -1221,6 +1256,10 @@ class PygameRenderer(
     #: per-character ones the hot loop asks for.
     _GLYPH_CACHE_MAX = 512
     _GLYPH_CACHE_MAX_LEN = 4
+    #: Rendered whole lines. A phone profile (Pixel 7) showed 18 lines a play
+    #: frame rasterised afresh, about a quarter of the frame; nothing that
+    #: receives one alters it (they are only blitted).
+    _LINE_CACHE_MAX = 256
 
     def _render_glyph(
         self,

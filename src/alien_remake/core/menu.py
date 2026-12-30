@@ -26,6 +26,7 @@ compass graph ([C $779C], P-5/D-086).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from enum import Enum, auto
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -100,6 +101,31 @@ class MenuEntry:
     skip_turn: bool = False
 
 
+@lru_cache(maxsize=64)
+def _crew_row(name: str, crew_id: str) -> MenuEntry:
+    """A crew line of the CONTROL list. Entries are immutable, and the panel
+    asks for this list several times a frame, so the same line is built once
+    (building the list afresh was a third of a play frame on a phone)."""
+    return MenuEntry(name, MenuCategory.CREW, selectable=True, select_crew=crew_id)
+
+
+@lru_cache(maxsize=16)
+def _deck_row(name: str, deck: int) -> MenuEntry:
+    return MenuEntry(name, MenuCategory.DECK, selectable=True, select_deck=deck)
+
+
+_CONTROL_HEAD = (
+    MenuEntry("CONTROL", MenuCategory.HEADER),
+    MenuEntry("Order:", MenuCategory.HEADER),
+)
+_CONTROL_MIDDLE = (
+    MenuEntry("indicate", MenuCategory.INDICATE, selectable=True, indicate=True),
+    MenuEntry("location", MenuCategory.INDICATE),  # wrapped row
+    MenuEntry("display", MenuCategory.HEADER),
+    MenuEntry("level:", MenuCategory.HEADER),
+)
+
+
 def control_entries(sim: Simulation) -> list[MenuEntry]:
     """The CONTROL list shown when no crew is selected: crew to order + decks."""
     entries: list[MenuEntry] = [
@@ -110,8 +136,7 @@ def control_entries(sim: Simulation) -> list[MenuEntry]:
         # panel is only 10 columns wide), rows 11-12 "display"/"level:", rows
         # 13-15 "Upper Deck"/"Middle Deck"/"Lower Deck". The remake had these
         # as uppercase single-line labels that overflowed the panel.
-        MenuEntry("CONTROL", MenuCategory.HEADER),
-        MenuEntry("Order:", MenuCategory.HEADER),
+        *_CONTROL_HEAD,
     ]
     # **R-37 [C $7720], fixed 2026-07-24 (D-042): list ALL crew, including the
     # dead.** The remake used to filter `if crew.alive`, hiding them — but two
@@ -125,23 +150,13 @@ def control_entries(sim: Simulation) -> list[MenuEntry]:
     # the CONTROL list without ever opening an order menu. So the entries stay
     # visible and pickable; `MenuController.fire` enforces the bounce.
     for crew in sim.state.crew.values():
-        entries.append(
-            MenuEntry(crew.name, MenuCategory.CREW, selectable=True, select_crew=crew.id)
-        )
+        entries.append(_crew_row(crew.name, crew.id))
     # INDICATE LOCATION (live-captured, D-022): a selectable option that opens a
     # scrollable room-name list; picking a room marks its location on the map.
     # DISPLAY LEVEL heads the three deck buttons (switch which deck is shown).
-    entries.append(
-        MenuEntry("indicate", MenuCategory.INDICATE, selectable=True, indicate=True)
-    )
-    entries.append(MenuEntry("location", MenuCategory.INDICATE))  # wrapped row
-    entries.append(MenuEntry("display", MenuCategory.HEADER))
-    entries.append(MenuEntry("level:", MenuCategory.HEADER))
+    entries.extend(_CONTROL_MIDDLE)
     for deck in sim.ship.decks():
-        name = _deck_name(sim, deck)
-        entries.append(
-            MenuEntry(name, MenuCategory.DECK, selectable=True, select_deck=deck)
-        )
+        entries.append(_deck_row(_deck_name(sim, deck), deck))
     return entries
 
 

@@ -98,7 +98,7 @@ def init_mixer() -> None:
         )
     except (pygame.error, TypeError):  # pragma: no cover - device dependent
         try:
-            init_mixer()
+            pygame.mixer.init()
         except pygame.error:
             pass
 
@@ -512,7 +512,9 @@ class AudioMixin(RendererState):
             else:
                 pygame.mixer.music.stop()
             self._music_playing = want
-        except pygame.error as exc:  # pragma: no cover - needs a real audio device
+        except pygame.error as exc:
+            # Counted as handled, or this would retry and print every frame.
+            self._music_playing = want
             print(f"alien-remake: intro music skipped ({exc})")
 
 

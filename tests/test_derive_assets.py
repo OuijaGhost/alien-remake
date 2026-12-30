@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from alien_remake.__main__ import _find_nib, main
+from alien_remake import assets
+from alien_remake.__main__ import _find_nib, derive_assets_from, main
+
+import needs                                       # noqa: E402
 
 
 def test_a_missing_nib_is_reported_not_crashed(
@@ -72,6 +75,45 @@ def test_deriving_is_not_automatic_on_launch(
     assert main(["--headless", "2"]) == 0
     assert called == [], "launching the game derived assets behind the user's back"
     assert not (tmp_path / "out").exists()
+
+
+def test_the_disk_images_own_name_does_not_matter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Deck whose image was `Alien.nib` unpacked it to `out/Alien_files`,
+    where nothing looks: no title music, no instructions, no error."""
+    import shutil
+
+    if not needs.NIB.exists():
+        pytest.skip("no disk image in this checkout")
+    disk = tmp_path / "Alien.nib"
+    shutil.copy(needs.NIB, disk)
+    monkeypatch.chdir(tmp_path)
+    rendered: list[bool] = []
+    # The real render takes half a minute and has its own tests.
+    monkeypatch.setattr(
+        "alien_remake.audio.intro.write_intro",
+        lambda prg, out: rendered.append(prg.is_file()),
+    )
+    monkeypatch.setattr("alien_remake.audio.sfx.export_all", lambda out: [])
+    steps = list(derive_assets_from(disk))
+    assert all(step.ok for step in steps)
+    assert rendered == [True], "the title music was skipped"
+    assert (tmp_path / "out" / assets.FILES_DIR / "MENU1.prg").is_file()
+
+
+def test_the_extractor_is_told_where_the_game_looks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same, with no disk image needed, so CI covers it."""
+    calls: list[list[str]] = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "alientools.cli.main", lambda argv: calls.append(argv) or 0)
+    monkeypatch.setattr("alien_remake.audio.sfx.export_all", lambda out: [])
+    list(derive_assets_from(tmp_path / "Alien.nib"))
+    assert calls[0][-2:] == ["--name", assets.DISK_NAME]
+    assert f"{assets.DISK_NAME}_files" == assets.FILES_DIR
 
 
 # --- F-1: the first-run wizard ----------------------------------------------

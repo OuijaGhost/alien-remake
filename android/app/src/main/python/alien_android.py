@@ -96,6 +96,9 @@ class AndroidBackend:
         self._pushed_meta: Any = None
         self.frames_skipped = 0
         self._stats_at = 0.0
+        self._prof: Any = None
+        self._music_wanted: "bool | None" = None
+        self._prof_left = 0
         self.sfx_stress = False
         self._stress_at = 0.0
         self.stress_fired = 0
@@ -185,7 +188,14 @@ class AndroidBackend:
         t0 = time.perf_counter()
         c0 = time.thread_time()
         r = self._renderer
-        r.draw(flow)
+        if self._prof_left > 0 and self._prof is not None:
+            # Test hook (`draw_profile`): this pass's draw under cProfile.
+            self._prof.enable()
+            r.draw(flow)
+            self._prof.disable()
+            self._prof_left -= 1
+        else:
+            r.draw(flow)
         # How long the renderer's draw took on the clock against how much of
         # that this thread was actually running. The rest it spent waiting,
         # which in a draw (no sleeps, no I/O) means waiting for the
@@ -243,6 +253,13 @@ class AndroidBackend:
             sink.frame(buf.tobytes(), shape[0], shape[1], shape[2], shape[3],
                        border, strip)
 
+        if self.frame_sink is not None:
+            # Tell the host's music thread when the tune starts or stops being
+            # wanted, so it does not have to ask (`music_chunk`) to find out.
+            wanted = flow.screen in PygameRenderer._INTRO_MUSIC_SCREENS
+            if wanted != self._music_wanted:
+                self._music_wanted = wanted
+                self.frame_sink.music(wanted)
         if self.frame_sink is not None and t0 - self._stats_at >= 0.5:
             self._stats_at = t0
             self.frame_sink.stats(_stats_line())
@@ -318,9 +335,10 @@ _underruns = 0
 
 def _find_alien_prg(work: Path, nib: Path) -> Path:
     """ALIEN.prg, decoded from the player's own ``.nib`` on first launch."""
-    prg = work / f"{nib.stem}_files" / "ALIEN.prg"
+    prg = work / assets.FILES_DIR / "ALIEN.prg"
     if not prg.exists():
-        code = cli.main(["extract", str(nib), "--out", str(work)])
+        code = cli.main(["extract", str(nib), "--out", str(work),
+                         "--name", assets.DISK_NAME])
         if code != 0 or not prg.exists():
             raise RuntimeError(f"could not extract ALIEN.prg from {nib.name}")
     return prg
@@ -578,6 +596,28 @@ def crt_bench(width: int, height: int, scale: int, frames: int = 90) -> str:
         out.append(f"{name}: median {times[len(times) // 2]:.1f} ms"
                    f" p90 {times[int(len(times) * 0.9)]:.1f} ms")
     return "; ".join(out)
+
+
+def draw_profile(frames: int = 90, rows: int = 30) -> str:
+    """Test hook: where the renderer's draw spends its time on this device.
+
+    The game loop runs its next ``frames`` draws under cProfile; the report
+    is the functions that used the most time themselves."""
+    import cProfile
+    import io
+    import pstats
+    if _backend is None:
+        return "not started"
+    prof = cProfile.Profile()
+    _backend._prof = prof
+    _backend._prof_left = frames
+    deadline = time.monotonic() + 30.0
+    while _backend._prof_left > 0 and time.monotonic() < deadline:
+        time.sleep(0.1)
+    _backend._prof_left = 0
+    out = io.StringIO()
+    pstats.Stats(prof, stream=out).strip_dirs().sort_stats("tottime").print_stats(rows)
+    return f"{_backend.screen_name}, {frames} draws\n{out.getvalue()}"
 
 
 def state_digest() -> str:

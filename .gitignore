@@ -6,7 +6,8 @@
 # the part that would be redistributing somebody's copyright rather than
 # describing it.
 #
-# There is exactly one exception and it is at the bottom.
+# There is exactly one exception and it is at the bottom, beside the CC0 sounds,
+# which are neither.
 #
 # Kept as a tracked .gitignore rather than only in .git/info/exclude so the
 # protection travels with the repository instead of living on one machine.
@@ -90,6 +91,12 @@ docs/TODO_ARCHIVE.md
 # The negation has to come after `*.bin` and friends above, and the file is .py
 # rather than .bin precisely so it is legible and diffable as source.
 !src/alien_remake/render/c64font_data.py
+
+# --- THE SOUNDS THAT SHIP -----------------------------------------------------
+# Two CC0 recordings from Freesound (owner's decision, 2026-12-29), so a fresh
+# install has the interface sounds. Neither the disk's nor Commodore's; their
+# sources are in sounds.toml beside them.
+!src/alien_remake/sounds/**/*.wav
 
 # --- Android signing: the owner's key and its passwords never leave the machine ---
 android/keystore.properties

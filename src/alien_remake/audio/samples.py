@@ -44,6 +44,10 @@ from typing import Any
 #: Where recordings are looked for, under any asset root.
 DIRECTORY = "sounds"
 
+#: The interface sounds that ship with the game (CC0, credited in its own
+#: `sounds.toml`). Used only for a cue the player's folder has nothing for.
+BUNDLED = Path(__file__).resolve().parent.parent / DIRECTORY
+
 #: Optional manifest inside that directory, mapping a cue to a file and to
 #: where the file came from.
 #:
@@ -98,8 +102,12 @@ class SamplePlayer:
     the one subsystem where failing loudly would be worse than the failure.
     """
 
-    def __init__(self, directory: Path | None = None) -> None:
+    def __init__(
+        self, directory: Path | None = None, *, bundled: Path | None = None,
+    ) -> None:
         self.directory = directory
+        #: What ships with the game, asked cue by cue after ``directory``.
+        self._bundled = SamplePlayer(bundled) if bundled is not None else None
         self._cache: dict[str, Any] = {}
         #: Parsed :data:`MANIFEST`, cue -> its table. Empty when there is none.
         self.manifest: dict[str, dict[str, Any]] = self._read_manifest()
@@ -141,11 +149,20 @@ class SamplePlayer:
         }
 
     def credits(self) -> list[dict[str, Any]]:
-        """Every manifest entry that names a source, for a credits screen."""
-        return [
+        """Every manifest entry that names a source, for a credits screen.
+
+        A shipped sound is credited only while it is the one that would play.
+        """
+        own = [
             {"cue": cue, **table}
             for cue, table in sorted(self.manifest.items())
             if table.get("title") or table.get("author")
+        ]
+        if self._bundled is None:
+            return own
+        return own + [
+            row for row in self._bundled.credits()
+            if not self._own_variants(row["cue"])
         ]
 
     def variants(self, name: str) -> list[Path]:
@@ -165,8 +182,16 @@ class SamplePlayer:
         * ``sounds/<cue>.wav``, the plain single file.
 
         Sorted, so the same folder always enumerates the same way and a test
-        can rely on it.
+        can rely on it. The shipped recordings answer only for a cue the
+        player's own folder has nothing for: supplying one replaces them.
         """
+        own = self._own_variants(name)
+        if own or self._bundled is None:
+            return own
+        return self._bundled.variants(name)
+
+    def _own_variants(self, name: str) -> list[Path]:
+        """:meth:`variants` from ``directory`` alone."""
         if self.directory is None:
             return []
         table = self.manifest.get(name, {})
@@ -280,6 +305,11 @@ class SamplePlayer:
 
     def found(self) -> list[str]:
         """Which recordings are present, for the startup report."""
+        shipped = self._bundled.found() if self._bundled is not None else []
+        return sorted({*self._own_found(), *shipped})
+
+    def _own_found(self) -> list[str]:
+        """:meth:`found` in ``directory`` alone."""
         if self.directory is None or not self.directory.is_dir():
             return []
         # A file the manifest already claims is not a cue of its own: without
@@ -304,7 +334,7 @@ class SamplePlayer:
             if child.is_dir() and any(child.glob("*.wav"))
         }
         return sorted(
-            cue for cue in set(self.manifest) | loose if self.available(cue)
+            cue for cue in set(self.manifest) | loose if self._own_variants(cue)
         )
 
     def loudness_report(self) -> list[LoudnessEntry]:
@@ -319,13 +349,15 @@ class SamplePlayer:
         the file as authored, not of whatever the mixer resampled it to.
         Silently skips a file `wave` cannot open (not 16-bit PCM, or not a
         WAV at all) — this is a courtesy diagnostic, not a loader gate.
+        The shipped sounds are not measured: their level was chosen, and a
+        player cannot act on a warning about them.
         """
         from ..core import constants
         from . import loudness
 
         out: list[LoudnessEntry] = []
-        for cue in self.found():
-            for path in self.variants(cue):
+        for cue in self._own_found():
+            for path in self._own_variants(cue):
                 try:
                     with wave.open(str(path), "rb") as wf:
                         if wf.getsampwidth() != 2:
@@ -346,3 +378,14 @@ class SamplePlayer:
                 )
                 out.append(LoudnessEntry(cue, path, measured, in_spec))
         return out
+
+
+def player() -> SamplePlayer:
+    """The game's own player: the first ``sounds`` folder, then what ships."""
+    from .. import assets
+
+    directory = next(
+        (root / DIRECTORY for root in assets.asset_roots()
+         if (root / DIRECTORY).is_dir()), None,
+    )
+    return SamplePlayer(directory, bundled=BUNDLED)

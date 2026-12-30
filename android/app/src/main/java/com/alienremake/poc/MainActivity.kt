@@ -123,7 +123,7 @@ class MainActivity : Activity() {
                     view.status = report
                     view.sink = frames
                     view.attach(py)
-                    music = MusicThread(py).also { it.start() }
+                    music = MusicThread(py, frames).also { it.start() }
                     sfx = SfxThread(SfxMixer.live, py.callAttr("sfx_rate").toInt()).also { it.start() }
                 }
             } catch (e: Throwable) {
@@ -161,6 +161,14 @@ class MainActivity : Activity() {
                     Thread {
                         val scale = minOf(view.width / GameView.WIDTH, view.height / GameView.HEIGHT)
                         Log.i("AlienProof", "crtbench ${py.callAttr("crt_bench", view.width, view.height, scale)}")
+                    }.start()
+                }
+                if (intent.getBooleanExtra("drawprof", false)) {
+                    // Where the draw's time goes on this device (a few seconds).
+                    Thread {
+                        py.callAttr("draw_profile").toString().lines().forEach {
+                            Log.i("AlienProf", it)
+                        }
                     }.start()
                 }
                 val name = intent.getStringExtra("event") ?: return

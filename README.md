@@ -50,8 +50,9 @@ quality of life improvements, mouse control, and extras listed below:
 * **An optional analog CRT look** — scanlines, chroma bleed, phosphor trail,
   the kind of screen the film's own computers glow like. Off by default,
   and the picture underneath is pixel-identical without it.
-* **Sound effects**, some of them your own recordings, some sourced from
-  [Freesound.org](https://freesound.org) and credited in full further down.
+* **Sound effects** — the CRT warming up and a click when you change character,
+  from [Freesound.org](https://freesound.org) and credited in full further down.
+  You can add your own or replace these.
 * **Feedback the original never gave you** — a notice when a crew member
   hits the Alien or the Alien hits them, and a few other places the disk
   stayed silent about what just happened.
@@ -243,8 +244,9 @@ away from `ORIGINAL` and it comes back.
                       the short list the original draws from
 --android random      added rule: any of the seven can be the hidden android,
                       not just the short list the original draws from
---sound all           add menu and boot sounds, from .wav files you supply
-                      (the original has none; default 'game' plays only its own)
+--sound all           add menu and boot sounds: the two that ship, plus any .wav
+                      files you supply (the original has none; default 'game'
+                      plays only its own)
 --game-audio sampled  play your own recordings of the game's effects instead of
                       emulating the SID, falling back to the synth for any that
                       are absent
@@ -592,10 +594,11 @@ your recording of one instead of emulating the SID for it, so a capture of real
 hardware can stand in for the emulation. Any you do not supply fall back to the
 synth, so a half-finished set still works.
 
-`menu_select` sounds when you pick a different crew member — the swap you make
-most often. `menu_select` sounds when you pick a different crew member — the swap you
-make most often. The right column are **interface** sounds. The original has none at all, so
-these only exist if you supply them, and only sound with `--sound all`.
+The right column are **interface** sounds. The original has none at all, and they
+only sound with `--sound all`. Two ship with the game, `crt_warmup` and
+`menu_select`; your own file for either one replaces it, and the others are
+silent until you supply them. `menu_select` sounds when you pick a different
+crew member — the swap you make most often.
 `crt_warmup` also needs the CRT itself to be on — a tube warming up over a
 picture that is not a tube is a sound for something that is not happening.
 
@@ -819,6 +822,9 @@ What it *does* include, so the reverse-engineering can be read and checked:
   [`c64font_data.py`](src/alien_remake/render/c64font_data.py), so the loader
   screens use the real font. Deleting the file removes them; the game falls back
   to a system font.
+
+It also ships two **CC0** recordings, in
+[`src/alien_remake/sounds/`](src/alien_remake/sounds/); see [Credits](#credits).
 
 These are included in good faith for preservation and study. If you hold rights
 in any of them and want something removed, open an issue.
