@@ -51,6 +51,11 @@ DERIVED_DIR = "out"
 #: Where the extracted CBM-DOS files land, under an asset root.
 FILES_DIR = "Alien (USA, Europe)_files"
 
+#: What to pass to ``alientools extract --name`` so the files land there. The
+#: extractor otherwise names the folder after the image, so a disk called
+#: `Alien.nib` lost its title music and its instructions without a word.
+DISK_NAME = FILES_DIR.removesuffix("_files")
+
 
 #: Force where settings and logs live. Set it and nothing below is consulted.
 HOME_VAR = "ALIEN_REMAKE_HOME"
@@ -176,7 +181,7 @@ KNOWN_ASSETS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
      "capture $D000-$DFFF from the chargen ROM"),
     ("menu1", (FILES_DIR, "MENU1.prg"),
      "the loader's BASIC, source of the on-screen instructions",
-     "python -m alientools extract \"Alien (USA, Europe).nib\" --out out/"),
+     "python -m alien_remake --derive-assets"),
 )
 
 

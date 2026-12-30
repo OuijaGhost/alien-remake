@@ -335,9 +335,10 @@ _underruns = 0
 
 def _find_alien_prg(work: Path, nib: Path) -> Path:
     """ALIEN.prg, decoded from the player's own ``.nib`` on first launch."""
-    prg = work / f"{nib.stem}_files" / "ALIEN.prg"
+    prg = work / assets.FILES_DIR / "ALIEN.prg"
     if not prg.exists():
-        code = cli.main(["extract", str(nib), "--out", str(work)])
+        code = cli.main(["extract", str(nib), "--out", str(work),
+                         "--name", assets.DISK_NAME])
         if code != 0 or not prg.exists():
             raise RuntimeError(f"could not extract ALIEN.prg from {nib.name}")
     return prg

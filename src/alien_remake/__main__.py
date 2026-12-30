@@ -61,7 +61,7 @@ def derive_assets_from(nib: Path) -> "Iterator[DeriveStep]":
     from alientools.cli import main as alientools_main
 
     for step, argv_ in (
-        ("extracting the disk", ["extract", str(nib), "--out", "out"]),
+        ("extracting the disk", ["extract", str(nib), "--out", "out", "--name", assets.DISK_NAME]),
         # **Pass the image through.** `chars` defaults to the .nib filename, so
         # leaving it off worked only for users who happened to have that exact
         # file: a .d64 or .g64 owner got "file not found" and no charset.

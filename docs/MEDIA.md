@@ -27,7 +27,7 @@ The point of the search order is that you never have to overwrite what the extra
 | `intro.wav` | the SID intro tune - drop your own intro.wav in a root ahead of out/ and it plays instead of the emulated SID - any length, it loops whole (the rendered one plays its opening once, then repeats the tune, as the original does) |
 | `basic.bin` | the BASIC ROM the opening's garbled victim name is read out of (make it with: `capture $A000-$BFFF, or use a VICE basic-901226-01.bin`) |
 | `chargen.bin` | the C64 character generator, for text the game's own charset lacks (make it with: `capture $D000-$DFFF from the chargen ROM`) |
-| `Alien (USA, Europe)_files/MENU1.prg` | the loader's BASIC, source of the on-screen instructions (make it with: `python -m alientools extract "Alien (USA, Europe).nib" --out out/`) |
+| `Alien (USA, Europe)_files/MENU1.prg` | the loader's BASIC, source of the on-screen instructions (make it with: `python -m alien_remake --derive-assets`) |
 
 ## Crew portraits
 

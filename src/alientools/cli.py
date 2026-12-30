@@ -116,6 +116,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_OUT,
         help=f"output directory for derived artefacts (default: {DEFAULT_OUT!r})",
     )
+    p_extract.add_argument(
+        "--name",
+        help="name the outputs NAME.d64 and NAME_files (default: the image's own name)",
+    )
 
     # disasm: 6502-disassemble a PRG (or raw region), or the disk's boot file.
     p_disasm = subparsers.add_parser(
@@ -287,7 +291,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_dir(args.image)
 
     if args.command == "extract":
-        return _cmd_extract(args.image, args.out)
+        return _cmd_extract(args.image, args.out, args.name)
 
     if args.command == "disasm":
         return _cmd_disasm(args)
@@ -364,7 +368,7 @@ def _cmd_dir(image_path: str) -> int:
     return 0
 
 
-def _cmd_extract(image_path: str, out_dir: str) -> int:
+def _cmd_extract(image_path: str, out_dir: str, name: str | None = None) -> int:
     """Export the ``.d64`` and extract the CBM-DOS files under ``out_dir``."""
     image = _open(image_path)
     if isinstance(image, int):
@@ -372,7 +376,7 @@ def _cmd_extract(image_path: str, out_dir: str) -> int:
 
     decoded = image.decoded
     out = Path(out_dir)
-    stem = Path(image_path).stem
+    stem = name or Path(image_path).stem
 
     # Derived artefact 1: the assembled .d64 image.
     d64_image = d64.assemble(decoded)
