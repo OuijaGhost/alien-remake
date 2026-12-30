@@ -651,6 +651,7 @@ class CrtProcessor:
             # amount changes every frame while it decays, and `_scaled_noise`
             # rebuilds all sixteen fields when it changes — 2M operations a
             # frame to avoid one multiply over 64,000.
+            noise: Signal
             if extra:
                 noise = (self._noise[self._noise_at] * (s.noise_amount + extra)) >> 8
             else:
