@@ -358,7 +358,10 @@ _ALIEN_SPRITE_FRAME_TICKS = max(1, round(_FRAME_HZ / _ALIEN_ANIM_HZ))
 
 # The emulated-real SID intro (alien_remake.audio.intro), a derived
 # artifact under out/ — never a source. Best-effort playback; see close().
-_DEFAULT_INTRO_WAV = assets.find("intro.wav")
+#: "Look the tune up when the renderer is built". Not looked up here: the
+#: first-run disk picker writes `intro.wav` *after* this module is imported, so
+#: a path resolved at import was None for that whole run and the title was silent.
+_FIND_INTRO = Path("intro.wav")
 
 
 
@@ -389,7 +392,7 @@ class PygameRenderer(
         scale: int = _SCALE,
         ship: ShipMap | None = None,
         tiles: TileSet | None = None,
-        intro_wav: Path | None = _DEFAULT_INTRO_WAV,
+        intro_wav: Path | None = _FIND_INTRO,
         reference_dir: Path = _DEFAULT_REFERENCE_DIR,
         front_end: FrontEnd = FrontEnd.QUICK,
         crt: CrtSettings | None = None,
@@ -499,7 +502,9 @@ class PygameRenderer(
         # The SID intro tune is scoped to the intro phase (title + selection),
         # matching the original's `$60A8` gate — it starts on the title and stops
         # once the game begins (see `_update_intro_music`).
-        self._intro_wav = intro_wav
+        self._intro_wav = (
+            assets.find(_FIND_INTRO.name) if intro_wav is _FIND_INTRO else intro_wav
+        )
         self._music_playing = False
         # Lazily-rendered SFX (D-088). `None` means "tried and unavailable", so
         # a machine with no audio device pays the render cost at most once.
